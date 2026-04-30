@@ -221,15 +221,15 @@ D:\Develop\Knowledge\AI-KB\daily\<topic>\sources-<YYYY-MM-DD>.json
 
 ```yaml
 notifications:
-  email_enabled: false
-  smtp_host: "smtp.example.com"
+  email_enabled: true
+  smtp_host: "smtp.qq.com"
   smtp_port: 587
-  smtp_username: ""
+  smtp_username: "1814518742@qq.com"
   smtp_password_env: "AI_KB_SMTP_PASSWORD"
-  email_from: ""
-  email_to: ""
+  email_from: "1814518742@qq.com"
+  email_to: "1814518742@qq.com"
   use_tls: true
-  dry_run: true
+  dry_run: false
 ```
 
 ### 5.5 候选卡片升级

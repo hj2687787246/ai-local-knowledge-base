@@ -15,6 +15,31 @@ param(
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $RepoRoot
+
+function Import-EnvFromScopes {
+    param(
+        [string[]]$Names
+    )
+
+    foreach ($Name in $Names) {
+        if (-not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($Name, "Process"))) {
+            continue
+        }
+
+        $value = [Environment]::GetEnvironmentVariable($Name, "User")
+        if ([string]::IsNullOrWhiteSpace($value)) {
+            $value = [Environment]::GetEnvironmentVariable($Name, "Machine")
+        }
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            # 只把已有系统环境变量注入当前进程，避免计划任务拿不到新设置的凭据名。
+            [Environment]::SetEnvironmentVariable($Name, $value, "Process")
+        }
+    }
+}
+
+Import-EnvFromScopes -Names @("AI_KB_SMTP_PASSWORD", "DASHSCOPE_API_KEY")
 
 if ([string]::IsNullOrWhiteSpace($ReportPath)) {
     $ReportPath = Join-Path $KnowledgeRoot "eval\reports\latest.json"

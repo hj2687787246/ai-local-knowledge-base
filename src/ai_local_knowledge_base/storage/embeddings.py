@@ -12,6 +12,7 @@ from typing import Sequence
 
 DASHSCOPE_OPENAI_COMPATIBLE_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 LOCAL_TOKEN_PROVIDER = "local-token-v1"
+DASHSCOPE_MAX_INPUT_CHARS = 8192
 
 
 class EmbeddingBackendError(RuntimeError):
@@ -63,7 +64,7 @@ def embed_texts_with_dashscope(texts: Sequence[str], settings: DashScopeEmbeddin
         "Content-Type": "application/json",
     }
     for start in range(0, len(texts), batch_size):
-        batch = list(texts[start : start + batch_size])
+        batch = [_prepare_dashscope_input(text) for text in texts[start : start + batch_size]]
         payload: dict[str, object] = {
             "model": settings.model,
             "input": batch,
@@ -89,6 +90,20 @@ def embed_texts_with_dashscope(texts: Sequence[str], settings: DashScopeEmbeddin
     if len(vectors) != len(texts):
         raise EmbeddingBackendError("DashScope embedding response count does not match request count")
     return vectors
+
+
+def _prepare_dashscope_input(text: str) -> str:
+    """清洗 DashScope embedding 输入。
+
+    :param text: 原始待向量化文本。
+    :return: 满足 DashScope 单条输入长度约束的文本。
+    """
+
+    cleaned = text.strip()
+    if not cleaned:
+        return " "
+    # DashScope 会拒绝超过 8192 的单条输入；截断在请求边界，避免整轮索引降级。
+    return cleaned[:DASHSCOPE_MAX_INPUT_CHARS]
 
 
 def _post_json(url: str, headers: dict[str, str], payload: dict[str, object], timeout: int) -> dict[str, object]:

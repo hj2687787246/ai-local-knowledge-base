@@ -157,16 +157,22 @@ failed_sources
 
 ## 5. 邮件摘要
 
-邮件摘要业务逻辑在 Python CLI 中，PowerShell 脚本只负责串联命令。默认配置为 dry-run，不写真实 SMTP 密码：
+邮件摘要业务逻辑在 Python CLI 中，PowerShell 脚本只负责串联命令。真实 SMTP 密码只放在环境变量里，不写配置文件：
 
 ```yaml
 notifications:
-  email_enabled: false
+  email_enabled: true
+  smtp_host: "smtp.qq.com"
+  smtp_port: 587
+  smtp_username: "1814518742@qq.com"
   smtp_password_env: "AI_KB_SMTP_PASSWORD"
-  dry_run: true
+  email_from: "1814518742@qq.com"
+  email_to: "1814518742@qq.com"
+  use_tls: true
+  dry_run: false
 ```
 
-生成邮件预览：
+需要预览时仍可显式 dry-run：
 
 ```powershell
 & $py -m ai_local_knowledge_base.cli notify daily-email `
@@ -270,8 +276,7 @@ answer_point_coverage
   -Config configs/default.yaml `
   -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
   -Topic "agent rag" `
-  -Date "2026-04-30" `
-  -EmailDryRun
+  -Date "2026-04-30"
 ```
 
 脚本顺序固定为：
@@ -310,7 +315,7 @@ schtasks /Create `
   /TN "AI-KB-Daily-Maintenance" `
   /SC DAILY `
   /ST 23:30 `
-  /TR "pwsh -ExecutionPolicy Bypass -File D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1 -EmailDryRun"
+  /TR "pwsh -ExecutionPolicy Bypass -File D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1"
 ```
 
 手动触发、查看、删除：

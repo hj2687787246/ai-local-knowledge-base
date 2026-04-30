@@ -54,6 +54,41 @@ class DashScopeEmbeddingTests(unittest.TestCase):
             self.assertEqual(captured_requests[0]["payload"]["dimensions"], 1024)
             self.assertEqual(captured_requests[0]["payload"]["encoding_format"], "float")
 
+    def test_rebuild_vector_index_truncates_long_dashscope_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            index_path = Path(temp_dir) / "index" / "vectors.json"
+            (root / "cards").mkdir(parents=True)
+            (root / "cards" / "long.md").write_text(
+                "# Long Doc\n" + ("Agent RAG " * 1200),
+                encoding="utf-8",
+            )
+            captured_lengths: list[int] = []
+
+            def fake_post_json(url: str, headers: dict[str, str], payload: dict[str, object], timeout: int) -> dict[str, object]:
+                inputs = payload["input"]
+                assert isinstance(inputs, list)
+                captured_lengths.extend(len(str(item)) for item in inputs)
+                if any(length > 8192 for length in captured_lengths):
+                    raise AssertionError("DashScope input should be capped before request")
+                return {"data": [{"index": index, "embedding": [0.1, 0.2, 0.3]} for index, _ in enumerate(inputs)]}
+
+            with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "fake-key"}, clear=False):
+                with patch("ai_local_knowledge_base.storage.embeddings._post_json", fake_post_json):
+                    stats = rebuild_vector_index(
+                        root,
+                        index_path,
+                        embedding_provider="dashscope",
+                        embedding_model="text-embedding-v4",
+                        embedding_dimension=1024,
+                        embedding_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        embedding_api_key_env="DASHSCOPE_API_KEY",
+                        embedding_batch_size=10,
+                    )
+
+            self.assertEqual(stats["embedding_provider"], "dashscope")
+            self.assertEqual(captured_lengths, [8192])
+
     def test_rebuild_vector_index_falls_back_to_local_when_dashscope_key_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"

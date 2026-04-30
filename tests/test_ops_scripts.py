@@ -19,7 +19,23 @@ class OpsScriptTests(unittest.TestCase):
         self.assertIn("scan_control_chars.py", script_text)
         self.assertIn("ops write-run-record", script_text)
         self.assertNotIn("AI_KB_SMTP_PASSWORD=", script_text)
-        self.assertNotIn("smtp_password", script_text.lower())
+
+    def test_daily_maintenance_script_hydrates_known_env_names_without_literals(self) -> None:
+        script_path = Path("scripts/daily-maintenance.ps1")
+        script_text = script_path.read_text(encoding="utf-8")
+
+        self.assertIn("Import-EnvFromScopes", script_text)
+        self.assertIn("AI_KB_SMTP_PASSWORD", script_text)
+        self.assertIn("DASHSCOPE_API_KEY", script_text)
+        self.assertNotIn("sk-", script_text)
+
+    def test_daily_maintenance_script_runs_from_repo_root_for_scheduled_tasks(self) -> None:
+        script_path = Path("scripts/daily-maintenance.ps1")
+        script_text = script_path.read_text(encoding="utf-8")
+
+        self.assertIn("$RepoRoot", script_text)
+        self.assertIn("$PSScriptRoot", script_text)
+        self.assertIn("Set-Location -LiteralPath $RepoRoot", script_text)
 
 
 if __name__ == "__main__":

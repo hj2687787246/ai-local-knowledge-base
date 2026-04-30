@@ -144,15 +144,16 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 2026-04-30 已继续推进最终运行闭环并重新验证：
 
 - 源码编译：`compiled 32 files`
-- 全量测试：`Ran 69 tests ... OK`
+- 全量测试：`Ran 70 tests ... OK`
 - 真实 AI-KB 索引重建：`document_count: 30`
 - `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: hybrid_rerank`、`retrieval_channels: sqlite_fts, vector`、`index_status: fresh`
 - MCP stdio resources：manifest 中 `kb://card/README.md` 可读，嵌套路径使用 `kb://card/cards%2Fresource.md` 编码后可读。
 - MCP stdio search：`search_kb_tool` 支持 `tags/source_types/min_confidence` 等 metadata filter 参数。
 - `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，支持配置 `official_rss`，单源失败会记录到 `failed_sources`。
 - 真实 `daily build`：`item_count: 30`，sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-- 邮件 dry-run：`status: dry_run`，生成 `D:\Develop\Knowledge\AI-KB\daily\agent-rag\email-preview-2026-04-30.txt`，不需要真实 SMTP 密码。
-- 每日维护脚本：`scripts/daily-maintenance.ps1 -EmailDryRun` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
+- 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取。
+- 每日维护脚本：`scripts/daily-maintenance.ps1` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
+- Windows 计划任务：`AI-KB-Daily-Maintenance` 已创建，状态 `Ready`，每天 23:30 运行。
 - `enabled_sources: official` 会展开为配置的 `official_rss`，避免裸 `official` 造成无 collector 失败。
 - `promote daily-to-cards`：无 `--confirmed` 返回 `status=blocked` 且不写文件，有 `--confirmed` 才写候选卡片。
 - 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
@@ -187,6 +188,8 @@ $env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 ```powershell
 [Environment]::SetEnvironmentVariable("DASHSCOPE_API_KEY", "<填你的千问 API Key>", "User")
 ```
+
+DashScope 单条 embedding 输入会在请求边界截断到 8192 字符，避免某篇长 Markdown 触发 400 后导致整轮向量索引降级。
 
 ## MCP
 
