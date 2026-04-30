@@ -20,7 +20,9 @@ class CollectorTests(unittest.TestCase):
                     "html_url": "https://github.com/example/agent-rag",
                     "description": "Agentic RAG implementation",
                     "updated_at": "2026-04-30T00:00:00Z",
+                    "pushed_at": "2026-04-29T00:00:00Z",
                     "stargazers_count": 128,
+                    "forks_count": 12,
                     "topics": ["agent", "rag"],
                 }
             ]
@@ -31,6 +33,10 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(items[0].title, "example/agent-rag")
         self.assertEqual(items[0].source_type, "github")
         self.assertIn("Agentic RAG", items[0].summary_zh)
+        self.assertGreater(items[0].popularity_score, 0)
+        self.assertEqual(items[0].popularity_signals["stars"], 128)
+        self.assertEqual(items[0].popularity_signals["forks"], 12)
+        self.assertEqual(items[0].popularity_signals["pushed_at"], "2026-04-29T00:00:00Z")
 
     def test_parse_arxiv_entries(self) -> None:
         xml = """<?xml version="1.0"?>
@@ -50,12 +56,25 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(items[0].url, "https://arxiv.org/abs/2604.00001")
 
     def test_parse_hn_hits(self) -> None:
-        payload = {"hits": [{"title": "MCP RAG discussion", "url": "https://news.ycombinator.com/item?id=1", "created_at": "2026-04-30T00:00:00Z", "points": 42}]}
+        payload = {
+            "hits": [
+                {
+                    "title": "MCP RAG discussion",
+                    "url": "https://news.ycombinator.com/item?id=1",
+                    "created_at": "2026-04-30T00:00:00Z",
+                    "points": 42,
+                    "num_comments": 7,
+                }
+            ]
+        }
 
         items = parse_hn_hits(json.dumps(payload), topic="mcp rag", fetched_at="2026-04-30T09:00:00+08:00")
 
         self.assertEqual(items[0].source_type, "hn")
         self.assertEqual(items[0].title, "MCP RAG discussion")
+        self.assertGreater(items[0].popularity_score, 0)
+        self.assertEqual(items[0].popularity_signals["points"], 42)
+        self.assertEqual(items[0].popularity_signals["comments"], 7)
 
     def test_parse_official_rss_items(self) -> None:
         xml = """<?xml version="1.0"?>

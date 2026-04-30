@@ -38,6 +38,7 @@ class CliDailyTests(unittest.TestCase):
                                 "raw_path": "",
                             }
                         ],
+                        "failed_sources": [{"source": "hn", "error": "timeout"}],
                     },
                     ensure_ascii=False,
                 ),
@@ -64,6 +65,8 @@ class CliDailyTests(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             self.assertTrue(Path(payload["daily_path"]).is_file())
             self.assertTrue(Path(payload["sources_path"]).is_file())
+            rebuilt_sources = json.loads(Path(payload["sources_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(rebuilt_sources["failed_sources"], [{"source": "hn", "error": "timeout"}])
 
     def test_daily_build_keeps_successful_sources_when_one_collector_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

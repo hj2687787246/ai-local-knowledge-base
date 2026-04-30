@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -44,8 +45,15 @@ def parse_github_repositories(payload_text: str, *, topic: str, fetched_at: str)
     items: list[SourceItem] = []
     for item in payload.get("items", []):
         stars = int(item.get("stargazers_count", 0))
+        forks = int(item.get("forks_count", 0))
         description = item.get("description") or ""
         tags = tuple(item.get("topics") or _topic_tags(topic))
+        popularity_signals = {
+            "stars": stars,
+            "forks": forks,
+            "updated_at": item.get("updated_at", ""),
+            "pushed_at": item.get("pushed_at", ""),
+        }
         items.append(
             SourceItem(
                 title=item.get("full_name", ""),
@@ -57,9 +65,18 @@ def parse_github_repositories(payload_text: str, *, topic: str, fetched_at: str)
                 tags=tags,
                 summary_zh=f"{description} GitHub stars={stars}，可作为工程实现线索。",
                 raw_path="",
+                popularity_score=_github_popularity_score(stars=stars, forks=forks, pushed_at=item.get("pushed_at", "")),
+                popularity_signals=popularity_signals,
             )
         )
     return items
+
+
+def _github_popularity_score(*, stars: int, forks: int, pushed_at: str) -> float:
+    star_score = min(1.0, math.log10(max(stars, 0) + 1) / 4)
+    fork_score = min(1.0, max(forks, 0) / 500)
+    update_score = 1.0 if pushed_at else 0.0
+    return round(star_score * 0.7 + fork_score * 0.2 + update_score * 0.1, 4)
 
 
 def _topic_tags(topic: str) -> tuple[str, ...]:

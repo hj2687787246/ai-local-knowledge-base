@@ -54,6 +54,12 @@ def parse_rss_items(payload_text: str, *, topic: str, fetched_at: str) -> list[S
                 tags=_topic_tags(topic),
                 summary_zh=f"{description} 官方来源，适合作为 API 和规则用法主要依据。",
                 raw_path="",
+                popularity_score=0.65,
+                popularity_signals={
+                    "source_type": "official",
+                    "published_at": _child_text(item, "pubDate"),
+                    "title_relevance": _text_relevance(title, topic),
+                },
             )
         )
     if items:
@@ -76,6 +82,12 @@ def parse_rss_items(payload_text: str, *, topic: str, fetched_at: str) -> list[S
                 tags=_topic_tags(topic),
                 summary_zh=f"{_child_text_ns(entry, 'summary', namespace)} 官方来源，编码前优先采用。",
                 raw_path="",
+                popularity_score=0.65,
+                popularity_signals={
+                    "source_type": "official",
+                    "updated_at": _child_text_ns(entry, "updated", namespace),
+                    "title_relevance": _text_relevance(_child_text_ns(entry, "title", namespace), topic),
+                },
             )
         )
     return items
@@ -93,6 +105,15 @@ def _child_text_ns(item: ElementTree.Element, name: str, namespace: dict[str, st
 
 def _topic_tags(topic: str) -> tuple[str, ...]:
     return tuple(part for part in topic.lower().replace("-", " ").split() if part)
+
+
+def _text_relevance(text: str, topic: str) -> float:
+    words = _topic_tags(topic)
+    if not words:
+        return 0.0
+    lowered = text.lower()
+    matched = sum(1 for word in words if word in lowered)
+    return round(matched / len(words), 4)
 
 
 def _now() -> str:

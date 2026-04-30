@@ -76,6 +76,32 @@ class CollectorConfig:
 
 
 @dataclass(frozen=True)
+class NotificationConfig:
+    """通知相关配置。
+
+    :param email_enabled: 是否允许真实发送邮件。
+    :param smtp_host: SMTP 主机。
+    :param smtp_port: SMTP 端口。
+    :param smtp_username: SMTP 用户名。
+    :param smtp_password_env: 保存 SMTP 密码的环境变量名。
+    :param email_from: 发件人。
+    :param email_to: 收件人列表。
+    :param use_tls: 是否启用 STARTTLS。
+    :param dry_run: 默认是否只生成预览。
+    """
+
+    email_enabled: bool
+    smtp_host: str
+    smtp_port: int
+    smtp_username: str
+    smtp_password_env: str
+    email_from: str
+    email_to: tuple[str, ...]
+    use_tls: bool
+    dry_run: bool
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """应用运行配置。
 
@@ -83,6 +109,7 @@ class AppConfig:
     :param index: 索引配置。
     :param retrieval: 检索配置。
     :param collectors: 采集器配置。
+    :param notifications: 通知配置。
     :param exclude_patterns: 扫描时排除的路径模式。
     """
 
@@ -90,6 +117,7 @@ class AppConfig:
     index: IndexConfig
     retrieval: RetrievalConfig
     collectors: CollectorConfig
+    notifications: NotificationConfig
     exclude_patterns: tuple[str, ...]
 
 
@@ -104,6 +132,7 @@ def load_config(config_path: Path | str) -> AppConfig:
     index = raw.get("index", {})
     retrieval = raw.get("retrieval", {})
     collectors = raw.get("collectors", {})
+    notifications = raw.get("notifications", {})
     embedding_model = str(index.get("embedding_model", "local-token-v1"))
     embedding_provider = str(
         index.get("embedding_provider", "local-token-v1" if embedding_model.startswith("local-") else "dashscope")
@@ -137,6 +166,17 @@ def load_config(config_path: Path | str) -> AppConfig:
             timeout_seconds=int(collectors.get("timeout_seconds", 20)),
             rate_limit_seconds=float(collectors.get("rate_limit_seconds", 0)),
             continue_on_failure=bool(collectors.get("continue_on_failure", True)),
+        ),
+        notifications=NotificationConfig(
+            email_enabled=bool(notifications.get("email_enabled", False)),
+            smtp_host=str(notifications.get("smtp_host", "")),
+            smtp_port=int(notifications.get("smtp_port", 587)),
+            smtp_username=str(notifications.get("smtp_username", "")),
+            smtp_password_env=str(notifications.get("smtp_password_env", "AI_KB_SMTP_PASSWORD")),
+            email_from=str(notifications.get("email_from", "")),
+            email_to=_parse_csv_tuple(notifications.get("email_to", "")),
+            use_tls=bool(notifications.get("use_tls", True)),
+            dry_run=bool(notifications.get("dry_run", True)),
         ),
         exclude_patterns=tuple(str(pattern) for pattern in raw.get("exclude_patterns", [])),
     )

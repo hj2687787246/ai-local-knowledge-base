@@ -60,20 +60,23 @@ D:\Develop\Knowledge\AI-KB
 5. MCP tools/resources 可用，`kb://manifest` 中的 `kb://card/...` URI 可读。
 6. CLI `daily build --config` 已进入统一 collectors pipeline。
 7. 日报和 `sources-YYYY-MM-DD.json` 可生成。
-8. 候选卡片升级需要显式确认。
-9. 评估集覆盖 Top-K、MRR、来源完整、敏感泄露、过期知识和答案点覆盖。
-10. DashScope embedding 默认使用 `text-embedding-v4`，Key 只从 `DASHSCOPE_API_KEY` 环境变量读取。
+8. sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
+9. 邮件摘要 CLI 支持 dry-run，SMTP 密码只从环境变量读取。
+10. `scripts/daily-maintenance.ps1` 可串联每日维护闭环并写入 ops run record。
+11. 候选卡片升级需要显式确认。
+12. 评估集覆盖 Top-K、MRR、来源完整、敏感泄露、过期知识和答案点覆盖。
+13. DashScope embedding 默认使用 `text-embedding-v4`，Key 只从 `DASHSCOPE_API_KEY` 环境变量读取。
 
-## 4. 封版前必须补齐的真实运行项
+## 4. 真实运行闭环部件
 
-这些不是“后续想法”，而是要把项目从工具仓变成成熟运行系统必须补齐的部件：
+这些部件已经纳入工具仓，验收时按真实命令运行，不只看文档文本：
 
 1. `scripts/daily-maintenance.ps1`
-   - 串联采集、邮件摘要、索引重建、卡片校验、评估和安全扫描。
+   - 串联采集、邮件摘要、索引重建、卡片校验、评估、安全扫描和 ops run record。
    - 脚本必须能被 Windows 计划任务直接调用。
 
 2. 热度排序标准
-   - 当前 `SourceItem.score` 已参与排序，但还需要沉淀统一的 `popularity_score` 和 `popularity_signals`。
+   - `SourceItem` 已沉淀统一的 `popularity_score` 和 `popularity_signals`。
    - GitHub 看 stars、forks、recent update。
    - HN 看 points、comments。
    - 官方文档看 source_type、freshness、发布时间。
@@ -84,6 +87,7 @@ D:\Develop\Knowledge\AI-KB
    - 每日采集完成后发到用户邮箱。
    - 邮件必须突出技术点、创新点、可借鉴实现、风险点、建议沉淀的卡片。
    - 邮箱密码只从环境变量读取，不进入仓库。
+   - dry-run 默认只生成预览，不要求真实 SMTP 密码。
 
 4. 运行日志和失败记录
    - 每天维护结果写入 `D:\Develop\Knowledge\AI-KB\ops\runs\<date>.json`。

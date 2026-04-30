@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable
 
@@ -18,6 +18,8 @@ class SourceItem:
     :param published_at: 来源发布时间。
     :param fetched_at: 抓取时间。
     :param score: 可信度或相关性评分。
+    :param popularity_score: 标准化热度分，范围 0-1。
+    :param popularity_signals: 形成热度分的来源侧信号。
     :param tags: 标签。
     :param summary_zh: 中文摘要。
     :param raw_path: 原始快照相对路径。
@@ -32,6 +34,8 @@ class SourceItem:
     tags: tuple[str, ...]
     summary_zh: str
     raw_path: str = ""
+    popularity_score: float = 0.0
+    popularity_signals: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,7 @@ def write_daily_report(
     topic: str,
     date: str,
     items: Iterable[SourceItem],
+    failed_sources: Iterable[dict[str, str]] | None = None,
 ) -> DailyReportPaths:
     """写入主题日报和 sources JSON。
 
@@ -59,6 +64,7 @@ def write_daily_report(
     :param topic: 主题名称。
     :param date: 日期，格式 `YYYY-MM-DD`。
     :param items: 采集来源条目。
+    :param failed_sources: 单来源采集失败记录。
     :return: 输出文件路径。
     """
 
@@ -66,10 +72,11 @@ def write_daily_report(
     topic_slug = topic.strip().lower().replace(" ", "-")
     daily_dir = root / "daily" / topic_slug
     daily_dir.mkdir(parents=True, exist_ok=True)
-    item_list = sorted(list(items), key=lambda item: (-item.score, item.title.lower()))
+    item_list = sorted(list(items), key=lambda item: (-daily_final_score(item), item.title.lower()))
 
     sources_path = daily_dir / f"sources-{date}.json"
     daily_path = daily_dir / f"{date}.md"
+    failed_source_list = list(failed_sources or [])
     sources_payload = {
         "topic": topic,
         "date": date,
@@ -77,12 +84,14 @@ def write_daily_report(
             {
                 **asdict(item),
                 "tags": list(item.tags),
+                "final_score": daily_final_score(item),
             }
             for item in item_list
         ],
+        "failed_sources": failed_source_list,
     }
     sources_path.write_text(json.dumps(sources_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    daily_path.write_text(_render_daily_markdown(topic, date, item_list), encoding="utf-8")
+    daily_path.write_text(_render_daily_markdown(topic, date, item_list, failed_source_list), encoding="utf-8")
     return DailyReportPaths(daily_path=daily_path, sources_path=sources_path)
 
 
@@ -105,12 +114,41 @@ def load_source_items(sources_path: Path | str) -> list[SourceItem]:
             tags=tuple(item.get("tags", [])),
             summary_zh=item.get("summary_zh", ""),
             raw_path=item.get("raw_path", ""),
+            popularity_score=float(item.get("popularity_score", 0)),
+            popularity_signals=dict(item.get("popularity_signals", {})),
         )
         for item in payload.get("items", [])
     ]
 
 
-def _render_daily_markdown(topic: str, date: str, items: list[SourceItem]) -> str:
+def daily_final_score(item: SourceItem) -> float:
+    """计算日报展示排序分。
+
+    :param item: 日报来源条目。
+    :return: 0-1 范围内的综合排序分。
+    """
+
+    relevance_score = _clamp01(item.score)
+    popularity_score = _clamp01(item.popularity_score)
+    freshness_score = 1.0 if item.published_at else 0.5
+    source_trust_score = {
+        "official": 1.0,
+        "github": 0.85,
+        "paper": 0.8,
+        "arxiv": 0.8,
+        "hn": 0.45,
+        "blog": 0.55,
+    }.get(item.source_type, 0.5)
+    return round(
+        relevance_score * 0.45
+        + popularity_score * 0.35
+        + freshness_score * 0.15
+        + source_trust_score * 0.05,
+        4,
+    )
+
+
+def _render_daily_markdown(topic: str, date: str, items: list[SourceItem], failed_sources: list[dict[str, str]]) -> str:
     lines = [
         f"# {topic} 技术日报 {date}",
         "",
@@ -130,6 +168,9 @@ def _render_daily_markdown(topic: str, date: str, items: list[SourceItem]) -> st
                 "",
                 f"- 类型：{item.source_type}",
                 f"- 评分：{item.score:.2f}",
+                f"- 综合排序分：{daily_final_score(item):.2f}",
+                f"- 热度评分：{item.popularity_score:.2f}",
+                f"- 热度信号：{_format_popularity_signals(item.popularity_signals)}",
                 f"- 标签：{tag_text}",
                 f"- 发布时间：{item.published_at}",
                 f"- 来源：{item.url}",
@@ -139,5 +180,21 @@ def _render_daily_markdown(topic: str, date: str, items: list[SourceItem]) -> st
                 "",
             ]
         )
+    lines.extend(["## 失败来源", ""])
+    if failed_sources:
+        for failure in failed_sources:
+            lines.append(f"- {failure.get('source', 'unknown')}：{failure.get('error', '')}")
+    else:
+        lines.append("- 无。")
+    lines.append("")
     return "\n".join(lines)
 
+
+def _clamp01(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+def _format_popularity_signals(signals: dict[str, object]) -> str:
+    if not signals:
+        return "未提供"
+    return ", ".join(f"{key}={value}" for key, value in signals.items())

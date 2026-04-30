@@ -46,6 +46,17 @@ class ConfigTests(unittest.TestCase):
                         "  rate_limit_seconds: 0.5",
                         "  continue_on_failure: true",
                         "",
+                        "notifications:",
+                        "  email_enabled: true",
+                        '  smtp_host: "smtp.example.com"',
+                        "  smtp_port: 587",
+                        '  smtp_username: "bot@example.com"',
+                        '  smtp_password_env: "AI_KB_SMTP_PASSWORD"',
+                        '  email_from: "bot@example.com"',
+                        '  email_to: "owner@example.com,reviewer@example.com"',
+                        "  use_tls: true",
+                        "  dry_run: true",
+                        "",
                         "exclude_patterns:",
                         '  - ".git/**"',
                         '  - "**/.env"',
@@ -77,6 +88,15 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.collectors.default_limit, 6)
             self.assertEqual(config.collectors.timeout_seconds, 12)
             self.assertEqual(config.collectors.rate_limit_seconds, 0.5)
+            self.assertTrue(config.notifications.email_enabled)
+            self.assertEqual(config.notifications.smtp_host, "smtp.example.com")
+            self.assertEqual(config.notifications.smtp_port, 587)
+            self.assertEqual(config.notifications.smtp_username, "bot@example.com")
+            self.assertEqual(config.notifications.smtp_password_env, "AI_KB_SMTP_PASSWORD")
+            self.assertEqual(config.notifications.email_from, "bot@example.com")
+            self.assertEqual(config.notifications.email_to, ("owner@example.com", "reviewer@example.com"))
+            self.assertTrue(config.notifications.use_tls)
+            self.assertTrue(config.notifications.dry_run)
             self.assertEqual(config.exclude_patterns, (".git/**", "**/.env"))
 
 

@@ -45,7 +45,7 @@ docs/           方案、边界、实现记录
 3. 检索结果携带 metadata filter、可信度、新鲜度、来源审计和安全标记。
 4. MCP tools/resources 提供统一接口，写入能力必须确认。
 5. GitHub、arXiv、HN、官方 RSS/Atom 采集器可配置、可限量、可失败降级。
-6. 日报、sources JSON、候选卡片和人工确认流程形成闭环。
+6. 日报、sources JSON、热度排序、邮件摘要、候选卡片和人工确认流程形成闭环。
 7. 评估集覆盖召回、MRR、来源完整、过期知识、敏感泄露和 must_not_include。
 
 ## 当前能力
@@ -60,11 +60,13 @@ docs/           方案、边界、实现记录
 4. 重建 SQLite/FTS 派生索引和向量派生索引；默认配置优先使用 DashScope `text-embedding-v4`，缺少 `DASHSCOPE_API_KEY` 时退回 `local-token-v1`。
 5. `search_kb` 使用混合检索链路：SQLite/FTS、SQLite 表内 CJK 兜底、向量召回、metadata filter、rerank、Markdown 降级；metadata filter 在候选截断前执行，dense vector 查询失败时不会拖垮主检索链路。
 6. 通过 CLI 或 MCP payload 执行 `search_kb`、`read_card`、`latest_daily`、`find_related_projects`、resources list 和权限查询；manifest 中的 resource URI 可被真实 MCP client 直接读取。
-7. 生成主题日报和 `sources-YYYY-MM-DD.json`，单来源失败记录到 `failed_sources`。
+7. 生成主题日报和 `sources-YYYY-MM-DD.json`，写入 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
 8. 将日报来源升级为候选知识卡片，默认保留 `status: candidate`，CLI 和 MCP 写入工具都必须显式确认。
 9. 验证知识卡片 schema：`schema_version`、`status`、`source_type`、`source_url/source`、`updated_at`、`confidence`、`freshness`、`applies_to`。
 10. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
 11. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
+12. 支持每日邮件摘要 dry-run/真实发送，SMTP 密码只从环境变量读取。
+13. 支持每日维护脚本串联采集、邮件、索引、卡片校验、评估、安全扫描和 ops run record。
 
 ## 常用命令
 
@@ -98,6 +100,11 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
   --topic "agent rag" `
   --date "2026-04-30"
 
+& $py -m ai_local_knowledge_base.cli notify daily-email `
+  --config configs/default.yaml `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json" `
+  --dry-run
+
 & $py -m ai_local_knowledge_base.cli promote daily-to-cards `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
   --topic "agent rag" `
@@ -123,25 +130,35 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
   --eval-path eval/questions/kb-eval-seed.yaml `
   --report-path "D:\Develop\Knowledge\AI-KB\eval\reports\latest.json" `
   --top-k 5
+
+.\scripts\daily-maintenance.ps1 `
+  -Config configs/default.yaml `
+  -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
+  -Topic "agent rag" `
+  -Date "2026-04-30" `
+  -EmailDryRun
 ```
 
 ## 成熟化验证快照
 
-2026-04-30 已继续推进最终成熟系统能力并重新验证：
+2026-04-30 已继续推进最终运行闭环并重新验证：
 
-- 源码编译：`compiled 27 files`
-- 全量测试：`Ran 56 tests ... OK`
+- 源码编译：`compiled 32 files`
+- 全量测试：`Ran 69 tests ... OK`
 - 真实 AI-KB 索引重建：`document_count: 30`
 - `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: hybrid_rerank`、`retrieval_channels: sqlite_fts, vector`、`index_status: fresh`
 - MCP stdio resources：manifest 中 `kb://card/README.md` 可读，嵌套路径使用 `kb://card/cards%2Fresource.md` 编码后可读。
 - MCP stdio search：`search_kb_tool` 支持 `tags/source_types/min_confidence` 等 metadata filter 参数。
 - `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，支持配置 `official_rss`，单源失败会记录到 `failed_sources`。
+- 真实 `daily build`：`item_count: 30`，sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
+- 邮件 dry-run：`status: dry_run`，生成 `D:\Develop\Knowledge\AI-KB\daily\agent-rag\email-preview-2026-04-30.txt`，不需要真实 SMTP 密码。
+- 每日维护脚本：`scripts/daily-maintenance.ps1 -EmailDryRun` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
 - `enabled_sources: official` 会展开为配置的 `official_rss`，避免裸 `official` 造成无 collector 失败。
 - `promote daily-to-cards`：无 `--confirmed` 返回 `status=blocked` 且不写文件，有 `--confirmed` 才写候选卡片。
 - 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
 - `latest-daily --days 3`：实际返回 1 篇日报，`count: 1`
 - 卡片 schema：`card_count: 24`、`invalid_count: 0`
-- 评估集（`top_k=5`）：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.8666`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 1.0`
+- 评估集（`top_k=5`）：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.875`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 0.9846153846153847`
 - 控制字符扫描：`finding_count: 0`
 - Git 功能基线提交：`3174242 feat: establish local knowledge base system`
 

@@ -144,7 +144,56 @@ collectors:
 
 单来源失败应进入 `failed_sources`，不阻断整份日报。
 
-## 5. 卡片升级
+日报 sources JSON 会保留：
+
+```text
+popularity_score
+popularity_signals
+final_score
+failed_sources
+```
+
+排序按相关性、热度、新鲜度和来源可信度的综合分执行。低热度资料不会被删除，只会降权展示，并在邮件摘要中提示编码前核对来源。
+
+## 5. 邮件摘要
+
+邮件摘要业务逻辑在 Python CLI 中，PowerShell 脚本只负责串联命令。默认配置为 dry-run，不写真实 SMTP 密码：
+
+```yaml
+notifications:
+  email_enabled: false
+  smtp_password_env: "AI_KB_SMTP_PASSWORD"
+  dry_run: true
+```
+
+生成邮件预览：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli notify daily-email `
+  --config configs/default.yaml `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json" `
+  --dry-run `
+  --preview-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\email-preview-2026-04-30.txt"
+```
+
+单独调试脚本：
+
+```powershell
+.\scripts\send-daily-email.ps1 `
+  -Config configs/default.yaml `
+  -SourcesPath "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json" `
+  -DryRun
+```
+
+真实发送前只在本机环境变量里放密码：
+
+```powershell
+$env:AI_KB_SMTP_PASSWORD="<填你的 SMTP 密码>"
+```
+
+缺少密码时非 dry-run 会返回 `status: blocked`，不会把密码写入配置、日志或预览文件。
+
+## 6. 卡片升级
 
 先检查日报 sources JSON 是否准备升级；不带 `--confirmed` 时命令只返回阻断结果，不写文件：
 
@@ -176,7 +225,7 @@ collectors:
 
 预期 `invalid_count: 0`。
 
-## 6. 评估
+## 7. 评估
 
 运行 20 条固定评估集：
 
@@ -200,7 +249,7 @@ must_not_include_violation_count
 answer_point_coverage
 ```
 
-## 7. 安全扫描
+## 8. 安全扫描
 
 控制字符扫描：
 
@@ -212,7 +261,69 @@ answer_point_coverage
 
 提示注入防护由检索和读取 payload 返回 `safety_flags`，发现常见短语时标记 `prompt_injection_phrase`。
 
-## 8. 恢复
+## 9. 每日维护闭环
+
+每日维护主入口：
+
+```powershell
+.\scripts\daily-maintenance.ps1 `
+  -Config configs/default.yaml `
+  -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
+  -Topic "agent rag" `
+  -Date "2026-04-30" `
+  -EmailDryRun
+```
+
+脚本顺序固定为：
+
+```text
+daily build
+notify daily-email
+index rebuild
+cards validate
+eval run --top-k 5
+scan_control_chars.py
+ops write-run-record
+```
+
+运行记录写入：
+
+```text
+D:\Develop\Knowledge\AI-KB\ops\runs\<date>.json
+```
+
+手动写入运行记录的 CLI：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli ops write-run-record `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --date "2026-04-30" `
+  --payload-path ".\run-payload.json"
+```
+
+## 10. Windows 计划任务
+
+创建任务：
+
+```powershell
+schtasks /Create `
+  /TN "AI-KB-Daily-Maintenance" `
+  /SC DAILY `
+  /ST 23:30 `
+  /TR "pwsh -ExecutionPolicy Bypass -File D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1 -EmailDryRun"
+```
+
+手动触发、查看、删除：
+
+```powershell
+schtasks /Run /TN "AI-KB-Daily-Maintenance"
+schtasks /Query /TN "AI-KB-Daily-Maintenance" /V /FO LIST
+schtasks /Delete /TN "AI-KB-Daily-Maintenance" /F
+```
+
+验收计划任务时，应检查当天 `ops\runs\<date>.json` 是否存在并包含每步状态。
+
+## 11. 恢复
 
 新窗口恢复顺序：
 

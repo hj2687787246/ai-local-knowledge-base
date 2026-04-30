@@ -30,6 +30,17 @@ collectors:
   rate_limit_seconds: 0
   continue_on_failure: true
 
+notifications:
+  email_enabled: false
+  smtp_host: "smtp.example.com"
+  smtp_port: 587
+  smtp_username: ""
+  smtp_password_env: "AI_KB_SMTP_PASSWORD"
+  email_from: ""
+  email_to: "1814518742@qq.com"
+  use_tls: true
+  dry_run: true
+
 exclude_patterns:
   - ".git/**"
   - "node_modules/**"

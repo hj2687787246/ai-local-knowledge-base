@@ -19,6 +19,8 @@ from ai_local_knowledge_base.evaluation.runner import run_evaluation, save_evalu
 from ai_local_knowledge_base.mcp_server.server import read_card_payload, search_kb_payload
 from ai_local_knowledge_base.mcp_server.server import find_related_projects_payload, latest_daily_payload
 from ai_local_knowledge_base.mcp_server.server import list_mcp_resources_payload, tool_permissions_payload
+from ai_local_knowledge_base.notifications.email_summary import send_daily_email_summary
+from ai_local_knowledge_base.ops.run_record import load_payload, write_run_record
 from ai_local_knowledge_base.retrieval.search import SearchFilters
 from ai_local_knowledge_base.storage.card_schema import validate_card_file
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
@@ -134,6 +136,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         failed_sources: list[dict[str, str]] = []
         if args.sources_path:
             items = load_source_items(args.sources_path)
+            source_payload = json.loads(args.sources_path.read_text(encoding="utf-8"))
+            failed_sources = list(source_payload.get("failed_sources", []))
         else:
             policy = _collector_policy_from_args(args, config)
             report = collect_topic_sources(
@@ -143,7 +147,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             items = report.items
             failed_sources = report.failed_sources
-        paths = write_daily_report(knowledge_root, topic=args.topic, date=args.date, items=items)
+        paths = write_daily_report(
+            knowledge_root,
+            topic=args.topic,
+            date=args.date,
+            items=items,
+            failed_sources=failed_sources,
+        )
         _print_json(
             {
                 "daily_path": str(paths.daily_path),
@@ -153,6 +163,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
         )
         return 0
+
+    if args.command == "notify" and args.notify_command == "daily-email":
+        config = load_config(args.config)
+        result = send_daily_email_summary(
+            args.sources_path,
+            config.notifications,
+            dry_run=args.dry_run or None,
+            preview_path=args.preview_path,
+        )
+        _print_json(result)
+        return 0 if result.get("status") in {"dry_run", "sent", "disabled"} else 1
 
     if args.command == "promote" and args.promote_command == "daily-to-cards":
         if not args.confirmed:
@@ -211,6 +232,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "mcp" and args.mcp_command == "permissions":
         _print_json(tool_permissions_payload())
+        return 0
+
+    if args.command == "ops" and args.ops_command == "write-run-record":
+        payload = load_payload(args.payload_path) if args.payload_path else {"status": args.status}
+        record_path = write_run_record(args.knowledge_root, date=args.date, payload=payload)
+        _print_json({"status": "recorded", "record_path": str(record_path)})
         return 0
 
     parser.print_help()
@@ -286,6 +313,14 @@ def build_parser() -> argparse.ArgumentParser:
     build_daily.add_argument("--sources", nargs="*", default=None)
     build_daily.add_argument("--official-rss", nargs="*", default=[])
 
+    notify_parser = subparsers.add_parser("notify", help="Send or preview notifications.")
+    notify_subparsers = notify_parser.add_subparsers(dest="notify_command")
+    daily_email = notify_subparsers.add_parser("daily-email", help="Send or preview a daily email summary.")
+    daily_email.add_argument("--config", required=True, type=Path)
+    daily_email.add_argument("--sources-path", required=True, type=Path)
+    daily_email.add_argument("--dry-run", action="store_true")
+    daily_email.add_argument("--preview-path", type=Path)
+
     promote_parser = subparsers.add_parser("promote", help="Promote source material into candidate cards.")
     promote_subparsers = promote_parser.add_subparsers(dest="promote_command")
     daily_to_cards = promote_subparsers.add_parser(
@@ -311,6 +346,14 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_parser = subparsers.add_parser("mcp", help="Inspect MCP interface metadata.")
     mcp_subparsers = mcp_parser.add_subparsers(dest="mcp_command")
     mcp_subparsers.add_parser("permissions", help="List read-only and confirmation-required tools.")
+
+    ops_parser = subparsers.add_parser("ops", help="Write operations records.")
+    ops_subparsers = ops_parser.add_subparsers(dest="ops_command")
+    write_record = ops_subparsers.add_parser("write-run-record", help="Write an ops run record JSON.")
+    write_record.add_argument("--knowledge-root", required=True, type=Path)
+    write_record.add_argument("--date", required=True)
+    write_record.add_argument("--payload-path", type=Path)
+    write_record.add_argument("--status", default="unknown")
 
     return parser
 

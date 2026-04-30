@@ -45,6 +45,7 @@ def parse_hn_hits(payload_text: str, *, topic: str, fetched_at: str) -> list[Sou
         title = hit.get("title") or hit.get("story_title") or ""
         url = hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"
         points = int(hit.get("points") or 0)
+        comments = int(hit.get("num_comments") or 0)
         items.append(
             SourceItem(
                 title=title,
@@ -56,9 +57,17 @@ def parse_hn_hits(payload_text: str, *, topic: str, fetched_at: str) -> list[Sou
                 tags=_topic_tags(topic),
                 summary_zh=f"HN 工程讨论线索，points={points}，只作为低可信热点参考。",
                 raw_path="",
+                popularity_score=_hn_popularity_score(points=points, comments=comments),
+                popularity_signals={"points": points, "comments": comments},
             )
         )
     return items
+
+
+def _hn_popularity_score(*, points: int, comments: int) -> float:
+    point_score = min(1.0, max(points, 0) / 500)
+    comment_score = min(1.0, max(comments, 0) / 200)
+    return round(point_score * 0.7 + comment_score * 0.3, 4)
 
 
 def _topic_tags(topic: str) -> tuple[str, ...]:

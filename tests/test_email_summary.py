@@ -1,0 +1,158 @@
+"""当前文件作用：验证每日邮件摘要生成、dry-run 和 SMTP 密码来源。"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from ai_local_knowledge_base.cli import main
+from ai_local_knowledge_base.config import NotificationConfig
+from ai_local_knowledge_base.notifications.email_summary import send_daily_email_summary
+
+
+class EmailSummaryTests(unittest.TestCase):
+    def test_daily_email_dry_run_writes_preview_without_smtp_password(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sources_path = self._write_sources(Path(temp_dir))
+            preview_path = Path(temp_dir) / "preview.eml"
+            settings = NotificationConfig(
+                email_enabled=True,
+                smtp_host="smtp.example.com",
+                smtp_port=587,
+                smtp_username="bot@example.com",
+                smtp_password_env="AI_KB_SMTP_PASSWORD",
+                email_from="bot@example.com",
+                email_to=("owner@example.com",),
+                use_tls=True,
+                dry_run=True,
+            )
+
+            with patch.dict(os.environ, {"AI_KB_SMTP_PASSWORD": "secret-password"}, clear=False):
+                result = send_daily_email_summary(sources_path, settings, dry_run=True, preview_path=preview_path)
+
+            preview_text = preview_path.read_text(encoding="utf-8")
+            self.assertEqual(result["status"], "dry_run")
+            self.assertIn("[AI-KB] agent rag 技术日报 2026-04-30", result["subject"])
+            self.assertIn("技术点", preview_text)
+            self.assertIn("https://github.com/example/agent-rag", preview_text)
+            self.assertNotIn("secret-password", preview_text)
+
+    def test_daily_email_non_dry_run_requires_env_password(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sources_path = self._write_sources(Path(temp_dir))
+            settings = NotificationConfig(
+                email_enabled=True,
+                smtp_host="smtp.example.com",
+                smtp_port=587,
+                smtp_username="bot@example.com",
+                smtp_password_env="AI_KB_SMTP_PASSWORD",
+                email_from="bot@example.com",
+                email_to=("owner@example.com",),
+                use_tls=True,
+                dry_run=False,
+            )
+
+            with patch.dict(os.environ, {}, clear=True):
+                result = send_daily_email_summary(sources_path, settings, dry_run=False)
+
+            self.assertEqual(result["status"], "blocked")
+            self.assertIn("AI_KB_SMTP_PASSWORD", result["error"])
+
+    def test_notify_daily_email_cli_dry_run(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            sources_path = self._write_sources(Path(temp_dir))
+            config_path = Path(temp_dir) / "config.yaml"
+            preview_path = Path(temp_dir) / "preview.eml"
+            config_path.write_text(
+                "\n".join(
+                    [
+                        f'knowledge_root: "{root.as_posix()}"',
+                        "",
+                        "index:",
+                        f'  manifest_dir: "{(root / "index" / "manifests").as_posix()}"',
+                        f'  sqlite_dir: "{(root / "index" / "sqlite").as_posix()}"',
+                        f'  vector_dir: "{(root / "index" / "vector").as_posix()}"',
+                        "  chunker_version: markdown-aware-v1",
+                        "  embedding_model: local-token-v1",
+                        "",
+                        "retrieval:",
+                        "  top_k: 5",
+                        "",
+                        "collectors:",
+                        "  enabled_sources: github",
+                        "",
+                        "notifications:",
+                        "  email_enabled: true",
+                        '  smtp_host: "smtp.example.com"',
+                        "  smtp_port: 587",
+                        '  smtp_username: "bot@example.com"',
+                        '  smtp_password_env: "AI_KB_SMTP_PASSWORD"',
+                        '  email_from: "bot@example.com"',
+                        '  email_to: "owner@example.com"',
+                        "  use_tls: true",
+                        "  dry_run: true",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()) as stdout:
+                exit_code = main(
+                    [
+                        "notify",
+                        "daily-email",
+                        "--config",
+                        str(config_path),
+                        "--sources-path",
+                        str(sources_path),
+                        "--dry-run",
+                        "--preview-path",
+                        str(preview_path),
+                    ]
+                )
+
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(payload["status"], "dry_run")
+            self.assertTrue(preview_path.is_file())
+
+    def _write_sources(self, directory: Path) -> Path:
+        sources_path = directory / "sources-2026-04-30.json"
+        sources_path.write_text(
+            json.dumps(
+                {
+                    "topic": "agent rag",
+                    "date": "2026-04-30",
+                    "items": [
+                        {
+                            "title": "Agent RAG Implementation",
+                            "url": "https://github.com/example/agent-rag",
+                            "source_type": "github",
+                            "published_at": "2026-04-30",
+                            "fetched_at": "2026-04-30T09:00:00+08:00",
+                            "score": 0.9,
+                            "popularity_score": 0.8,
+                            "popularity_signals": {"stars": 900, "forks": 30},
+                            "tags": ["agent", "rag"],
+                            "summary_zh": "包含可借鉴的 agentic RAG 工程结构。",
+                            "raw_path": "",
+                        }
+                    ],
+                    "failed_sources": [{"source": "hn", "error": "timeout"}],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        return sources_path
+
+
+if __name__ == "__main__":
+    unittest.main()

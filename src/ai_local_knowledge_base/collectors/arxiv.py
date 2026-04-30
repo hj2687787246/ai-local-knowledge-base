@@ -61,6 +61,12 @@ def parse_arxiv_entries(payload_text: str, *, topic: str, fetched_at: str) -> li
                 tags=_topic_tags(topic),
                 summary_zh=f"{summary} 论文条目，编码前需再判断工程可落地性。",
                 raw_path="",
+                popularity_score=0.45,
+                popularity_signals={
+                    "published_at": _entry_text(entry, "updated"),
+                    "title_relevance": _title_relevance(title, topic),
+                    "abstract_relevance": _title_relevance(summary, topic),
+                },
             )
         )
     return items
@@ -73,6 +79,15 @@ def _entry_text(entry: ElementTree.Element, name: str) -> str:
 
 def _topic_tags(topic: str) -> tuple[str, ...]:
     return tuple(part for part in topic.lower().replace("-", " ").split() if part)
+
+
+def _title_relevance(text: str, topic: str) -> float:
+    words = _topic_tags(topic)
+    if not words:
+        return 0.0
+    lowered = text.lower()
+    matched = sum(1 for word in words if word in lowered)
+    return round(matched / len(words), 4)
 
 
 def _now() -> str:
