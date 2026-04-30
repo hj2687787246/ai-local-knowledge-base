@@ -143,7 +143,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 2026-04-30 已继续推进最终运行闭环并重新验证：
 
 - 源码编译：`compiled 32 files`
-- 全量测试：`Ran 78 tests ... OK`
+- 全量测试：`Ran 79 tests ... OK`
 - 真实 AI-KB 索引重建：`document_count: 59`，向量索引使用 `embedding_provider: dashscope`
 - `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: hybrid_rerank`、`retrieval_channels: sqlite_fts, vector`、`index_status: fresh`
 - MCP stdio resources：manifest 中 `kb://card/README.md` 可读，嵌套路径使用 `kb://card/cards%2Fresource.md` 编码后可读。
@@ -158,7 +158,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 - `promote daily-to-cards`：无 `--confirmed` 返回 `status=blocked` 且不写文件，有 `--confirmed` 才写候选卡片。
 - 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
 - `latest-daily --days 3`：实际返回 1 篇日报，`count: 1`
-- 中文查询扩展：`知识库` 可自动扩展到 `RAG / 检索增强生成 / retrieval-augmented-generation / knowledge base` 并召回 RAG 相关资料；`知识库 --tag rag` 与 `文档问答` 均已验证。
+- 中英文查询扩展：`知识库` 可自动扩展到 `RAG / 检索增强生成 / retrieval-augmented-generation / knowledge base` 并召回 RAG 相关资料；`agent / agentic / tool calling` 可自动扩展到 `智能体 / 工具调用 / ReAct` 并召回中文智能体资料；`知识库 --tag rag`、`文档问答` 与英文智能体反向扩展均已验证。
 - 卡片 schema：`card_count: 53`、`invalid_count: 0`
 - 评估集（`top_k=5`）：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.9166666666666666`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 0.9692307692307692`
 - 控制字符扫描：`finding_count: 0`

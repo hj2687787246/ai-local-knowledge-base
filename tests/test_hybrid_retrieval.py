@@ -46,6 +46,35 @@ class HybridRetrievalTests(unittest.TestCase):
 
             self.assertEqual(results[0].relative_path, "cards/rag/english-rag.md")
 
+    def test_search_kb_expands_english_agent_query_to_chinese_terms(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards" / "agent").mkdir(parents=True)
+            (root / "cards" / "agent" / "chinese-agent.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: 智能体工具调用",
+                        "status: approved",
+                        "tags: [智能体, 工具调用]",
+                        "source_type: official",
+                        "source_url: https://example.com/workflow",
+                        "updated_at: 2026-04-30",
+                        "confidence: high",
+                        "freshness: current",
+                        "---",
+                        "# 智能体工具调用",
+                        "智能体通过工具调用和 ReAct 推理循环完成多步骤任务。",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "agent tool calling", top_k=3)
+
+            self.assertTrue(results)
+            self.assertEqual(results[0].relative_path, "cards/agent/chinese-agent.md")
+
     def test_search_kb_combines_sqlite_vector_and_rerank(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"

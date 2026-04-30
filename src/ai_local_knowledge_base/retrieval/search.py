@@ -75,6 +75,36 @@ QUERY_EXPANSIONS = {
         "tool calling",
         "react",
     ),
+    "agent": (
+        "智能体",
+        "ai agent",
+        "agentic",
+        "工具调用",
+        "react",
+        "ReAct",
+        "多步骤任务",
+    ),
+    "ai agent": (
+        "智能体",
+        "agent",
+        "agentic",
+        "工具调用",
+        "react",
+    ),
+    "agentic": (
+        "智能体",
+        "agent",
+        "ai agent",
+        "工具调用",
+        "react",
+    ),
+    "tool calling": (
+        "工具调用",
+        "智能体",
+        "agent",
+        "function calling",
+        "react",
+    ),
 }
 
 
