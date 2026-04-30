@@ -176,3 +176,4 @@ MCP resources：
 
 - `docs/codex-knowledge-workflow.md`
 - `docs/operations.md`
+- `docs/final-runtime-shape.md`
