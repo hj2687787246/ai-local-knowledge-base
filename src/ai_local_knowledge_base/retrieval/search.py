@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import json
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -21,11 +22,60 @@ from ai_local_knowledge_base.storage.text_safety import detect_prompt_injection_
 
 
 TOKEN_RE = re.compile(r"[a-zA-Z0-9_\-]+|[\u4e00-\u9fff]+")
+RRF_K = 60
+RRF_SCORE_SCALE = 100.0
+RAW_SCORE_BONUS_WEIGHT = 0.25
 CONFIDENCE_ORDER = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
 CONFIDENCE_WEIGHT = {"unknown": 0.0, "low": 0.05, "medium": 0.15, "high": 0.3}
 STATUS_WEIGHT = {"candidate": 0.02, "draft": 0.0, "unknown": 0.0, "approved": 0.2}
 SOURCE_TYPE_WEIGHT = {"official": 0.25, "project": 0.2, "decision": 0.18, "github": 0.1, "paper": 0.08, "hn": 0.02}
 FRESHNESS_WEIGHT = {"current": 0.15, "stable": 0.12, "check-before-implementation": 0.05, "unknown": 0.0, "stale": -0.5}
+QUERY_EXPANSIONS = {
+    "知识库": (
+        "rag",
+        "retrieval-augmented-generation",
+        "retrieval augmented generation",
+        "检索增强生成",
+        "文档问答",
+        "资料问答",
+        "企业知识库",
+        "knowledge base",
+    ),
+    "企业知识库": (
+        "知识库",
+        "rag",
+        "检索增强生成",
+        "文档问答",
+        "knowledge base",
+    ),
+    "文档问答": (
+        "知识库",
+        "rag",
+        "检索增强生成",
+        "retrieval-augmented-generation",
+        "question-answering",
+    ),
+    "资料问答": (
+        "知识库",
+        "rag",
+        "检索增强生成",
+        "retrieval-augmented-generation",
+    ),
+    "检索增强生成": (
+        "rag",
+        "retrieval-augmented-generation",
+        "retrieval augmented generation",
+        "知识库",
+        "文档问答",
+    ),
+    "智能体": (
+        "agent",
+        "ai agent",
+        "agentic",
+        "tool calling",
+        "react",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -110,7 +160,8 @@ def search_kb(
     """
 
     root = Path(knowledge_root).resolve()
-    tokens = _tokenize(query)
+    expanded_query = _expand_query(query)
+    tokens = _tokenize(expanded_query)
     if not tokens:
         return []
 
@@ -121,6 +172,12 @@ def search_kb(
     if sqlite_path.is_file() and index_status == "fresh":
         from ai_local_knowledge_base.storage.sqlite_index import search_sqlite_index
 
+        sqlite_rows = search_sqlite_index(
+            sqlite_path,
+            expanded_query,
+            top_k=max(top_k * 4, top_k),
+            filters=active_filters,
+        )
         sqlite_results = [
             _with_rerank(
                 SearchResult(
@@ -135,8 +192,8 @@ def search_kb(
                     confidence=result.confidence,
                     status=result.status,
                     freshness=result.freshness,
-                    score=result.score,
-                    rerank_score=result.score,
+                    score=_channel_score(rank, result.score),
+                    rerank_score=_channel_score(rank, result.score),
                     tags=result.tags,
                     matched_by=result.matched_by,
                     retrieval_channels=(result.matched_by,),
@@ -145,12 +202,7 @@ def search_kb(
                 ),
                 tokens,
             )
-            for result in search_sqlite_index(
-                sqlite_path,
-                query,
-                top_k=max(top_k * 4, top_k),
-                filters=active_filters,
-            )
+            for rank, result in enumerate(sqlite_rows, start=1)
         ]
         candidates = _merge_candidates(sqlite_results)
 
@@ -160,20 +212,21 @@ def search_kb(
             try:
                 vector_results = search_vector_index(
                     vector_path,
-                    query,
+                    expanded_query,
                     top_k=max(top_k * 4, top_k),
                     filters=active_filters,
                 )
             except (EmbeddingBackendError, OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
                 vector_results = []
-            for vector_result in vector_results:
+            for rank, vector_result in enumerate(vector_results, start=1):
+                vector_channel_score = _channel_score(rank, vector_result.score)
                 current = candidates.get(vector_result.relative_path)
                 if current is not None:
                     candidates[vector_result.relative_path] = _with_rerank(
                         _add_channel(
                             current,
                             "vector",
-                            current.score + vector_result.score,
+                            current.score + vector_channel_score,
                             matched_by="hybrid_rerank",
                         ),
                         tokens,
@@ -186,7 +239,7 @@ def search_kb(
                             path,
                             root,
                             tokens,
-                            score=vector_result.score,
+                            score=vector_channel_score,
                             matched_by="vector",
                             index_status=index_status,
                             retrieval_channels=("vector",),
@@ -222,6 +275,30 @@ def search_kb(
         results.append(result)
 
     return _sort_results(results)[:top_k]
+
+
+def _expand_query(query: str) -> str:
+    """按本地同义词表扩展检索问题，补齐中文术语和英文技术词之间的桥。"""
+
+    terms = [query]
+    lowered_query = query.lower()
+    for trigger, expansions in QUERY_EXPANSIONS.items():
+        trigger_lowered = trigger.lower()
+        if trigger in query or trigger_lowered in lowered_query:
+            terms.extend(expansions)
+    return " ".join(dict.fromkeys(term for term in terms if term.strip()))
+
+
+def _rrf_score(rank: int, *, k: int = RRF_K) -> float:
+    """计算单路召回排名的 Reciprocal Rank Fusion 分数。"""
+
+    return RRF_SCORE_SCALE / (k + rank)
+
+
+def _channel_score(rank: int, raw_score: float) -> float:
+    """融合单路 rank 和原始相关性，避免 RRF 抹平同一通道内的强弱差异。"""
+
+    return _rrf_score(rank) + RAW_SCORE_BONUS_WEIGHT * math.log1p(max(raw_score, 0.0))
 
 
 def _result_from_markdown(
@@ -301,7 +378,7 @@ def _replace_score(result: SearchResult, score: float) -> SearchResult:
 
 
 def _with_rerank(result: SearchResult, tokens: tuple[str, ...]) -> SearchResult:
-    rerank_score = result.score + _metadata_bonus(result) + _title_bonus(result.title, tokens)
+    rerank_score = result.score + _metadata_bonus(result) + _title_bonus(result.title, tokens) + _path_intent_bonus(result.relative_path, tokens)
     return SearchResult(
         relative_path=result.relative_path,
         title=result.title,
@@ -336,6 +413,19 @@ def _metadata_bonus(result: SearchResult) -> float:
 def _title_bonus(title: str, tokens: tuple[str, ...]) -> float:
     lowered = title.lower()
     return sum(0.05 for token in tokens if token in lowered)
+
+
+def _path_intent_bonus(relative_path: str, tokens: tuple[str, ...]) -> float:
+    """根据查询意图给特殊知识资产目录轻量加权，避免日报和模板被候选卡片淹没。"""
+
+    token_set = set(tokens)
+    lowered_path = relative_path.lower()
+    bonus = 0.0
+    if lowered_path.startswith("daily/") and token_set.intersection({"日报", "sources", "json", "failed_sources", "失败"}):
+        bonus += 2.0
+    if lowered_path.startswith("templates/") and token_set.intersection({"模板", "template", "知识卡片", "卡片", "编码前"}):
+        bonus += 2.0
+    return bonus
 
 
 def _sort_results(results: Sequence[SearchResult]) -> list[SearchResult]:

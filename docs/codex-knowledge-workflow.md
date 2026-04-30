@@ -117,7 +117,7 @@ Codex 或指挥官使用本地知识库资料时，必须说明：
 
 1. 本地知识卡片
    来源：D:\Develop\Knowledge\AI-KB\cards\rag\local-rag-open-source-options.md
-   采用：BM25 + 向量检索 + rerank 的分层检索思路。
+   采用：本地同义词 query expansion + BM25/FTS + 向量检索 + RRF 融合 + rerank 的分层检索思路。
    调整：当前项目使用 SQLite FTS + local-token vector 做可重建派生索引。
    未照搬：没有默认引入外部向量库，先保证本地可验证和可恢复。
 ```

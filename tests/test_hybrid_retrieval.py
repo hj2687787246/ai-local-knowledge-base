@@ -11,11 +11,41 @@ from unittest.mock import patch
 
 from ai_local_knowledge_base.retrieval.search import SearchFilters, search_kb
 from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
+from ai_local_knowledge_base.storage.sqlite_index import SqliteSearchResult
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
+from ai_local_knowledge_base.storage.vector_index import VectorSearchResult
 from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 
 
 class HybridRetrievalTests(unittest.TestCase):
+    def test_search_kb_expands_chinese_knowledge_base_query_to_rag_terms(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards" / "rag").mkdir(parents=True)
+            (root / "cards" / "rag" / "english-rag.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Production RAG",
+                        "status: approved",
+                        "tags: [rag, retrieval-augmented-generation]",
+                        "source_type: official",
+                        "source_url: https://example.com/rag",
+                        "updated_at: 2026-04-30",
+                        "confidence: high",
+                        "freshness: current",
+                        "---",
+                        "# Production RAG",
+                        "Retrieval augmented generation connects private documents with LLM answers.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "知识库", top_k=3)
+
+            self.assertEqual(results[0].relative_path, "cards/rag/english-rag.md")
+
     def test_search_kb_combines_sqlite_vector_and_rerank(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
@@ -62,6 +92,145 @@ class HybridRetrievalTests(unittest.TestCase):
             self.assertEqual(results[0].status, "approved")
             self.assertEqual(results[0].freshness, "current")
             self.assertGreater(results[0].rerank_score, results[0].score)
+
+    def test_search_kb_uses_rrf_to_favor_multi_channel_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            (root / "cards" / "lexical-only.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Lexical Only",
+                        "status: approved",
+                        "source_type: official",
+                        "source_url: https://example.com/lexical",
+                        "updated_at: 2026-04-30",
+                        "confidence: high",
+                        "freshness: current",
+                        "---",
+                        "# Lexical Only",
+                        "alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (root / "cards" / "multi-channel.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Multi Channel",
+                        "status: approved",
+                        "source_type: official",
+                        "source_url: https://example.com/multi",
+                        "updated_at: 2026-04-30",
+                        "confidence: high",
+                        "freshness: current",
+                        "---",
+                        "# Multi Channel",
+                        "alpha",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            files = scan_markdown_files(root)
+            records = build_manifest_records(
+                files,
+                root,
+                chunker_version="markdown-aware-v1",
+                embedding_model="local-token-v1",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+            vector_path = root / "index" / "vector" / "vectors.json"
+            vector_path.parent.mkdir(parents=True)
+            vector_path.write_text("{}", encoding="utf-8")
+
+            def fake_sqlite_search(*args: object, **kwargs: object) -> list[SqliteSearchResult]:
+                return [
+                    SqliteSearchResult(
+                        relative_path="cards/lexical-only.md",
+                        title="Lexical Only",
+                        excerpt="alpha alpha alpha",
+                        source="https://example.com/lexical",
+                        source_url="https://example.com/lexical",
+                        source_path="cards/lexical-only.md",
+                        source_type="official",
+                        updated_at="2026-04-30",
+                        confidence="high",
+                        status="approved",
+                        freshness="current",
+                        score=100.0,
+                        tags=(),
+                        matched_by="sqlite_fts",
+                        safety_flags=(),
+                    ),
+                    SqliteSearchResult(
+                        relative_path="cards/multi-channel.md",
+                        title="Multi Channel",
+                        excerpt="alpha",
+                        source="https://example.com/multi",
+                        source_url="https://example.com/multi",
+                        source_path="cards/multi-channel.md",
+                        source_type="official",
+                        updated_at="2026-04-30",
+                        confidence="high",
+                        status="approved",
+                        freshness="current",
+                        score=1.0,
+                        tags=(),
+                        matched_by="sqlite_fts",
+                        safety_flags=(),
+                    ),
+                ]
+
+            def fake_vector_search(*args: object, **kwargs: object) -> list[VectorSearchResult]:
+                return [VectorSearchResult(relative_path="cards/multi-channel.md", title="Multi Channel", score=0.01)]
+
+            with patch("ai_local_knowledge_base.storage.sqlite_index.search_sqlite_index", fake_sqlite_search):
+                with patch("ai_local_knowledge_base.storage.vector_index.search_vector_index", fake_vector_search):
+                    results = search_kb(root, "alpha", top_k=2)
+
+            self.assertEqual(results[0].relative_path, "cards/multi-channel.md")
+            self.assertEqual(results[0].matched_by, "hybrid_rerank")
+            self.assertIn("sqlite_fts", results[0].retrieval_channels)
+            self.assertIn("vector", results[0].retrieval_channels)
+
+    def test_search_kb_favors_daily_report_for_daily_query(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "daily" / "agent-rag").mkdir(parents=True)
+            (root / "cards" / "agent-rag").mkdir(parents=True)
+            (root / "daily" / "agent-rag" / "2026-04-30.md").write_text(
+                "# agent rag 技术日报\n\nsources JSON 保存 popularity_score 和 failed_sources。\n",
+                encoding="utf-8",
+            )
+            (root / "cards" / "agent-rag" / "candidate.md").write_text(
+                "# Candidate\n\nagent rag sources JSON 保存候选素材。\n",
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "agent rag 技术日报 sources JSON 保存了什么", top_k=2)
+
+            self.assertEqual(results[0].relative_path, "daily/agent-rag/2026-04-30.md")
+
+    def test_search_kb_favors_template_for_knowledge_card_template_query(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "templates").mkdir(parents=True)
+            (root / "cards" / "agent-rag").mkdir(parents=True)
+            (root / "templates" / "knowledge-card-template.md").write_text(
+                "# <知识卡片标题>\n\n## 编码前检查\n\nsource_type applies_to candidate\n",
+                encoding="utf-8",
+            )
+            (root / "cards" / "agent-rag" / "candidate.md").write_text(
+                "# Candidate\n\n知识卡片 status candidate 编码前检查。\n",
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "候选知识卡片 status candidate 编码前应该怎么使用", top_k=2)
+
+            self.assertEqual(results[0].relative_path, "templates/knowledge-card-template.md")
 
     def test_search_kb_applies_metadata_filters_before_rerank(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

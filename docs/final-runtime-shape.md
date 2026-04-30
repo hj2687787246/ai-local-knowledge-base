@@ -55,7 +55,7 @@ D:\Develop\Knowledge\AI-KB
 
 1. Markdown 是主知识资产。
 2. manifest、SQLite/FTS、vector 索引可从 Markdown 重建。
-3. 检索链路包含 SQLite/FTS、SQLite CJK 兜底、DashScope dense vector 或 `local-token-v1` 兜底、metadata filter、rerank。
+3. 检索链路包含本地同义词 query expansion、SQLite/FTS、SQLite CJK 兜底、DashScope dense vector 或 `local-token-v1` 兜底、metadata filter、RRF 融合和轻量 rerank。
 4. metadata filter 已在候选截断前执行。
 5. MCP tools/resources 可用，`kb://manifest` 中的 `kb://card/...` URI 可读。
 6. CLI `daily build --config` 已进入统一 collectors pipeline。
