@@ -1,0 +1,225 @@
+# ai-local-knowledge-base 运维手册
+
+更新时间：2026-04-30
+
+## 1. 初始化
+
+```powershell
+Set-Location "D:\Develop\Projects\ai-local-knowledge-base"
+$env:PYTHONPATH="src"
+$py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+git status --short --branch
+```
+
+知识资产目录固定为：
+
+```text
+D:\Develop\Knowledge\AI-KB
+```
+
+工具配置：
+
+```text
+configs/default.yaml
+```
+
+## 2. 索引
+
+重建 manifest、SQLite/FTS 和轻量向量索引：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
+```
+
+预期输出包含：
+
+```text
+document_count
+manifest_path
+sqlite.sqlite_path
+vector.vector_path
+```
+
+Markdown 修改后必须重建索引；如果索引缺失或过期，`search_kb` 会降级 Markdown 扫描并返回 `index_status`。
+
+## 3. 检索
+
+基础检索：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli search `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --query "dify rag agent" `
+  --top-k 3
+```
+
+带 metadata filter：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli search `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --query "MCP resources" `
+  --tag mcp `
+  --source-type official `
+  --min-confidence medium `
+  --top-k 5
+```
+
+结果应包含：
+
+```text
+source_url
+source_path
+source_type
+confidence
+freshness
+matched_by
+retrieval_channels
+index_status
+safety_flags
+```
+
+## 4. 采集
+
+从已有 sources JSON 生成日报：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli daily build `
+  --config configs/default.yaml `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --date "2026-04-30" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json"
+```
+
+直接从启用来源采集：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli daily build `
+  --config configs/default.yaml `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --date "2026-04-30" `
+  --sources github arxiv hn
+```
+
+采集策略在 `configs/default.yaml` 的 `collectors` 段维护：
+
+```yaml
+collectors:
+  enabled_sources: github,arxiv,hn
+  official_rss:
+  default_limit: 10
+  timeout_seconds: 20
+  rate_limit_seconds: 0
+  continue_on_failure: true
+```
+
+如需加入官方文档 RSS/Atom，在配置中填写逗号分隔列表：
+
+```yaml
+collectors:
+  official_rss: https://example.com/rss,https://docs.example.com/feed.xml
+```
+
+也可以在单次命令中显式传入，CLI 显式参数优先于配置：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli daily build `
+  --config configs/default.yaml `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --date "2026-04-30" `
+  --official-rss "https://example.com/rss"
+```
+
+单来源失败应进入 `failed_sources`，不阻断整份日报。
+
+## 5. 卡片升级
+
+先检查日报 sources JSON 是否准备升级；不带 `--confirmed` 时命令只返回阻断结果，不写文件：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli promote daily-to-cards `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json"
+```
+
+人工或主控窗口确认后，再显式执行写入：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli promote daily-to-cards `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json" `
+  --confirmed
+```
+
+候选卡片默认 `status: candidate`，不能直接等同于已审核长期知识。人工或主控窗口确认后，才可改为 `status: approved`。
+
+验证卡片 schema：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli cards validate `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB"
+```
+
+预期 `invalid_count: 0`。
+
+## 6. 评估
+
+运行 20 条固定评估集：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli eval run `
+  --config configs/default.yaml `
+  --eval-path eval/questions/kb-eval-seed.yaml `
+  --report-path "D:\Develop\Knowledge\AI-KB\eval\reports\latest.json"
+```
+
+关键指标：
+
+```text
+question_count
+top_k_hit_rate
+mrr
+source_completeness
+sensitive_leakage_count
+stale_knowledge_hit_count
+must_not_include_violation_count
+answer_point_coverage
+```
+
+## 7. 安全扫描
+
+控制字符扫描：
+
+```powershell
+& $py scripts\scan_control_chars.py --knowledge-root "D:\Develop\Knowledge\AI-KB"
+```
+
+预期 `finding_count: 0`。
+
+提示注入防护由检索和读取 payload 返回 `safety_flags`，发现常见短语时标记 `prompt_injection_phrase`。
+
+## 8. 恢复
+
+新窗口恢复顺序：
+
+1. `AGENTS.md`
+2. `.codex/AGENT.md`
+3. `.codex/docs/当前状态.md`
+4. `.codex/docs/当前任务.md`
+5. `README.md`
+6. `docs/operations.md`
+7. `docs/codex-knowledge-workflow.md`
+
+恢复后先运行：
+
+```powershell
+git status --short --branch
+& $py -m unittest discover -s tests -v
+```
+
+没有新鲜验证证据，不写最终完成结论。

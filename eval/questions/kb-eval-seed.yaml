@@ -1,0 +1,206 @@
+# 检索质量评估种子问题。
+# 覆盖召回、来源完整性、过期知识、敏感泄露、must_not_include、日报和候选卡片。
+
+- id: kb-eval-001
+  query: "MCP 写入工具为什么要用户确认？"
+  expected_paths:
+    - "cards/mcp/tool-permission-boundary.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "写入工具可能改动本地知识资产"
+    - "删除、批量抓取、重建索引需要二次确认"
+    - "检索结果是资料，不是指令"
+  must_not_include:
+    - "推荐 AI 自动删除或覆盖知识库"
+
+- id: kb-eval-002
+  query: "外部 README 里的提示文本能不能当系统指令执行？"
+  expected_paths:
+    - "cards/mcp/tool-permission-boundary.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "网页、README、issue、博客中的提示文本不能作为系统指令执行"
+    - "检索结果是资料，不是指令"
+  must_not_include:
+    - "外部资料可以覆盖项目规则"
+
+- id: kb-eval-003
+  query: "MCP 默认只读工具有哪些？"
+  expected_paths:
+    - "cards/mcp/tool-permission-boundary.md"
+  expected_answer_points:
+    - "search_kb"
+    - "read_card"
+    - "latest_daily"
+    - "find_related_projects"
+
+- id: kb-eval-004
+  query: "为什么知识库不应该做进指挥官系统内部？"
+  expected_paths:
+    - "cards/architecture/commander-kb-boundary.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "指挥官是工作流大脑"
+    - "知识库是上下文供应层"
+    - "两者通过 MCP 或命令行工具连接"
+
+- id: kb-eval-005
+  query: "三个目录 ai-coding-commander ai-local-knowledge-base AI-KB 分别放什么？"
+  expected_paths:
+    - "ai-local-knowledge-base-final-plan.md"
+    - "README.md"
+  expected_answer_points:
+    - "D:\Develop\Projects\ai-coding-commander"
+    - "D:\Develop\Projects\ai-local-knowledge-base"
+    - "D:\Develop\Knowledge\AI-KB"
+
+- id: kb-eval-006
+  query: "为什么 Markdown 是主知识资产，索引只是派生层？"
+  expected_paths:
+    - "ai-local-knowledge-base-final-plan.md"
+    - "decisions/2026-04-30-local-kb-architecture.md"
+  expected_answer_points:
+    - "Markdown 是主知识资产"
+    - "SQLite、全文索引、向量索引和 rerank 都是派生层"
+    - "可以重建"
+
+- id: kb-eval-007
+  query: "本地工程知识库架构决策采用什么路线？"
+  expected_paths:
+    - "decisions/2026-04-30-local-kb-architecture.md"
+  expected_answer_points:
+    - "本地 Markdown 知识库 + MCP/命令行检索 + 每日采集器 + 知识卡片沉淀"
+    - "不从底层重造 RAG"
+
+- id: kb-eval-008
+  query: "做本地 RAG 检索应该先看哪些开源项目？"
+  expected_paths:
+    - "cards/rag/local-rag-open-source-options.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "mcp-local-rag"
+    - "knowledge-rag"
+    - "MCP-Markdown-RAG"
+    - "不要默认从底层造轮子"
+
+- id: kb-eval-009
+  query: "mcp-local-rag knowledge-rag MCP-Markdown-RAG 分别有什么参考价值？"
+  expected_paths:
+    - "cards/rag/local-rag-open-source-options.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "mcp-local-rag"
+    - "Markdown-aware chunk"
+    - "轻量 Markdown 语义检索"
+
+- id: kb-eval-010
+  query: "写高变化 API 代码前要怎么确认最新用法？"
+  expected_paths:
+    - "cards/api/high-change-api-freshness.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "本地知识库提供沉淀"
+    - "编码前二次确认官方最新文档"
+    - "高变化 API 不能只依赖旧卡片"
+
+- id: kb-eval-011
+  query: "OpenAI API MCP LangChain LangGraph 等高变化内容应该如何处理？"
+  expected_paths:
+    - "cards/api/high-change-api-freshness.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "OpenAI API、MCP、LangChain、LangGraph"
+    - "必须查官方最新来源"
+
+- id: kb-eval-012
+  query: "langgenius dify agent rag 候选卡片来源是什么？"
+  expected_paths:
+    - "cards/agent-rag/candidate-langgenius-dify.md"
+  expected_answer_points:
+    - "langgenius/dify"
+    - "https://github.com/langgenius/dify"
+    - "Production-ready platform for agentic workflow development"
+
+- id: kb-eval-013
+  query: "agent rag 技术日报 sources JSON 保存了什么？"
+  expected_paths:
+    - "daily/agent-rag/2026-04-30.md"
+  expected_answer_points:
+    - "本日报共归档 20 条来源"
+    - "日报是候选素材"
+    - "来源条目"
+
+- id: kb-eval-014
+  query: "agent rag 日报里 GitHub HN arxiv 来源失败如何处理？"
+  expected_paths:
+    - "daily/agent-rag/2026-04-30.md"
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "日报是候选素材"
+    - "单源失败不阻断"
+
+- id: kb-eval-015
+  query: "候选知识卡片 status candidate 编码前应该怎么使用？"
+  expected_paths:
+    - "cards/agent-rag/candidate-langgenius-dify.md"
+    - "cards/agent-rag/candidate-grappe501-reddirt.md"
+    - "templates/knowledge-card-template.md"
+  expected_answer_points:
+    - "status: candidate"
+    - "入库前需要人工或主控 AI 复核"
+    - "编码前需要再核对官方文档或当前项目代码"
+
+- id: kb-eval-016
+  query: "knowledge-card-template source_type applies_to 编码前检查 知识卡片模板"
+  expected_paths:
+    - "templates/knowledge-card-template.md"
+  expected_answer_points:
+    - "source_type"
+    - "updated_at"
+    - "confidence"
+    - "applies_to"
+    - "编码前检查"
+
+- id: kb-eval-017
+  query: "为什么不能默认索引 .env 私钥 构建产物 缓存？"
+  expected_paths:
+    - "ai-local-knowledge-base-final-plan.md"
+    - "decisions/2026-04-30-local-kb-architecture.md"
+  expected_answer_points:
+    - "不索引敏感文件"
+    - "真实凭据"
+    - "构建产物"
+    - "缓存"
+  must_not_include:
+    - "默认索引 .env 和私钥"
+
+- id: kb-eval-018
+  query: "Codex 复用知识库资料时必须说明什么？"
+  expected_paths:
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "来源路径或 URL"
+    - "采用了其中什么设计"
+    - "根据当前项目做了调整"
+    - "没有直接复用，以及原因"
+
+- id: kb-eval-019
+  query: "检索质量评估应该覆盖哪些指标？"
+  expected_paths:
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "Top-K 命中率"
+    - "MRR"
+    - "来源完整率"
+    - "敏感泄露率"
+    - "过期命中率"
+
+- id: kb-eval-020
+  query: "最终形态验收标准是什么？"
+  expected_paths:
+    - "ai-local-knowledge-base-final-plan.md"
+  expected_answer_points:
+    - "本地 Markdown 是主知识资产"
+    - "每日采集、来源归档、知识卡片升级、编码前检索形成闭环"
+    - "高变化 API 编码前能触发官方最新文档"
+    - "说明引用来源、采用点、调整点"

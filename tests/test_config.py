@@ -1,0 +1,72 @@
+"""当前文件作用：验证配置文件加载和路径解析。"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from ai_local_knowledge_base.config import load_config
+
+
+class ConfigTests(unittest.TestCase):
+    def test_load_config_parses_nested_sections_and_lists(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "default.yaml"
+            config_path.write_text(
+                "\n".join(
+                    [
+                        'knowledge_root: "D:/Develop/Knowledge/AI-KB"',
+                        "",
+                        "index:",
+                        '  manifest_dir: "D:/Develop/Knowledge/AI-KB/index/manifests"',
+                        '  sqlite_dir: "D:/Develop/Knowledge/AI-KB/index/sqlite"',
+                        '  vector_dir: "D:/Develop/Knowledge/AI-KB/index/vector"',
+                        '  chunker_version: "markdown-aware-v1"',
+                        '  embedding_model: "local-hash-v1"',
+                        "",
+                        "retrieval:",
+                        "  top_k: 7",
+                        "  require_source: true",
+                        "  require_updated_at: true",
+                        "  rerank_enabled: true",
+                        "  vector_weight: 0.35",
+                        "",
+                        "collectors:",
+                        "  enabled_sources: github,arxiv,hn,official",
+                        "  official_rss: https://example.com/rss,https://docs.example.com/feed.xml",
+                        "  default_limit: 6",
+                        "  timeout_seconds: 12",
+                        "  rate_limit_seconds: 0.5",
+                        "  continue_on_failure: true",
+                        "",
+                        "exclude_patterns:",
+                        '  - ".git/**"',
+                        '  - "**/.env"',
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            config = load_config(config_path)
+
+            self.assertEqual(config.knowledge_root.as_posix(), "D:/Develop/Knowledge/AI-KB")
+            self.assertEqual(config.index.chunker_version, "markdown-aware-v1")
+            self.assertEqual(config.index.embedding_model, "local-hash-v1")
+            self.assertEqual(config.retrieval.top_k, 7)
+            self.assertTrue(config.retrieval.require_source)
+            self.assertTrue(config.retrieval.rerank_enabled)
+            self.assertEqual(config.retrieval.vector_weight, 0.35)
+            self.assertEqual(config.collectors.enabled_sources, ("github", "arxiv", "hn", "official"))
+            self.assertEqual(
+                config.collectors.official_rss,
+                ("https://example.com/rss", "https://docs.example.com/feed.xml"),
+            )
+            self.assertEqual(config.collectors.default_limit, 6)
+            self.assertEqual(config.collectors.timeout_seconds, 12)
+            self.assertEqual(config.collectors.rate_limit_seconds, 0.5)
+            self.assertEqual(config.exclude_patterns, (".git/**", "**/.env"))
+
+
+if __name__ == "__main__":
+    unittest.main()

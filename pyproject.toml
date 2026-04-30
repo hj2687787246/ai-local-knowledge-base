@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-local-knowledge-base"
+version = "0.1.0"
+description = "Local engineering knowledge-base tooling for Markdown-first retrieval and MCP integration."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["certifi>=2024.0"]
+
+[project.optional-dependencies]
+mcp = ["mcp[cli]>=1,<2"]
+
+[project.scripts]
+ai-local-kb = "ai_local_knowledge_base.cli:main"
+ai-local-kb-mcp = "ai_local_knowledge_base.mcp_server.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

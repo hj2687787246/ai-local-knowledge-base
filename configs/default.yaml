@@ -1,0 +1,39 @@
+# ai-local-knowledge-base 工具配置样例
+
+knowledge_root: "D:/Develop/Knowledge/AI-KB"
+
+index:
+  manifest_dir: "D:/Develop/Knowledge/AI-KB/index/manifests"
+  sqlite_dir: "D:/Develop/Knowledge/AI-KB/index/sqlite"
+  vector_dir: "D:/Develop/Knowledge/AI-KB/index/vector"
+  chunker_version: "markdown-aware-v1"
+  embedding_model: "local-token-v1"
+
+retrieval:
+  top_k: 5
+  require_source: true
+  require_updated_at: true
+  rerank_enabled: true
+  vector_weight: 0.35
+
+collectors:
+  enabled_sources: github,arxiv,hn
+  official_rss:
+  default_limit: 10
+  timeout_seconds: 20
+  rate_limit_seconds: 0
+  continue_on_failure: true
+
+exclude_patterns:
+  - ".git/**"
+  - "node_modules/**"
+  - "**/.env"
+  - "**/.env.*"
+  - "**/*secret*"
+  - "**/*credential*"
+  - "**/*.key"
+  - "**/*.pem"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/.venv/**"
+  - "**/__pycache__/**"

@@ -1,0 +1,177 @@
+# ai-local-knowledge-base
+
+更新时间：2026-04-30
+
+本仓库用于开发本地工程知识库的工具代码，包括 MCP Server、索引器、采集器、检索逻辑、manifest 管理、评估脚本和命令行工具。
+
+## 边界
+
+```text
+D:\Develop\Projects\ai-coding-commander
+  只放：什么时候查知识库、怎么把检索结果纳入工作流。
+
+D:\Develop\Projects\ai-local-knowledge-base
+  放：MCP Server、索引器、采集器、检索逻辑、manifest、脚本。
+
+D:\Develop\Knowledge\AI-KB
+  放：Markdown 知识卡片、官方文档摘录、项目经验、日报、索引数据。
+```
+
+本仓库不直接沉淀长期知识内容；长期知识内容应写入 `D:\Develop\Knowledge\AI-KB`。
+
+## 目录
+
+```text
+src/ai_local_knowledge_base/
+  mcp_server/   MCP 工具与 resources
+  indexer/      Markdown 切块、全文索引、向量索引、manifest
+  collectors/   GitHub、官方文档、arXiv、HN、网页、X 可选采集器
+  retrieval/    search_kb、read_card、rerank、过滤和可信度处理
+  storage/      文件、SQLite、manifest 读写
+  evaluation/   检索质量评估
+
+configs/        工具配置样例
+scripts/        开发和运维脚本
+tests/          单元测试和评估测试
+docs/           方案、边界、实现记录
+```
+
+## 最终成熟系统边界
+
+阶段只是内部施工节奏，不是交付终点。当前目标是完整本地工程知识库系统：
+
+1. Markdown 是主知识资产。
+2. SQLite/FTS、轻量向量索引和 rerank 是可重建派生层。
+3. 检索结果携带 metadata filter、可信度、新鲜度、来源审计和安全标记。
+4. MCP tools/resources 提供统一接口，写入能力必须确认。
+5. GitHub、arXiv、HN、官方 RSS/Atom 采集器可配置、可限量、可失败降级。
+6. 日报、sources JSON、候选卡片和人工确认流程形成闭环。
+7. 评估集覆盖召回、MRR、来源完整、过期知识、敏感泄露和 must_not_include。
+
+## 当前能力
+
+本仓库按最终形态推进，阶段只作为内部施工节奏。
+
+已具备的工程能力：
+
+1. 从 `configs/default.yaml` 加载知识库、manifest、SQLite、向量索引和检索配置。
+2. 从 Markdown 重建 manifest，并记录 `sha256`、`indexed_at`、`chunker_version`、`embedding_model`、`index_status`。
+3. 默认排除 `.env`、真实凭据、密钥文件、构建产物、缓存目录和依赖目录。
+4. 重建 SQLite/FTS 派生索引和轻量本地向量派生索引。
+5. `search_kb` 使用混合检索链路：SQLite/FTS、SQLite 表内 CJK 兜底、轻量向量召回、metadata filter、rerank、Markdown 降级；metadata filter 在候选截断前执行。
+6. 通过 CLI 或 MCP payload 执行 `search_kb`、`read_card`、`latest_daily`、`find_related_projects`、resources list 和权限查询；manifest 中的 resource URI 可被真实 MCP client 直接读取。
+7. 生成主题日报和 `sources-YYYY-MM-DD.json`，单来源失败记录到 `failed_sources`。
+8. 将日报来源升级为候选知识卡片，默认保留 `status: candidate`，CLI 和 MCP 写入工具都必须显式确认。
+9. 验证知识卡片 schema：`schema_version`、`status`、`source_type`、`source_url/source`、`updated_at`、`confidence`、`freshness`、`applies_to`。
+10. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
+11. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
+
+## 常用命令
+
+```powershell
+$env:PYTHONPATH="src"
+$py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+
+& $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
+
+& $py -m ai_local_knowledge_base.cli search `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --query "dify rag agent" `
+  --top-k 3
+
+& $py -m ai_local_knowledge_base.cli search `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --query "MCP resources" `
+  --tag mcp `
+  --min-confidence medium `
+  --top-k 5
+
+& $py -m ai_local_knowledge_base.cli latest-daily `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --days 3
+
+& $py -m ai_local_knowledge_base.cli daily build `
+  --config configs/default.yaml `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --date "2026-04-30"
+
+& $py -m ai_local_knowledge_base.cli promote daily-to-cards `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json"
+
+& $py -m ai_local_knowledge_base.cli promote daily-to-cards `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "agent rag" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json" `
+  --confirmed
+
+& $py -m ai_local_knowledge_base.cli cards validate `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB"
+
+& $py -m ai_local_knowledge_base.cli resources list `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --limit 20
+
+& $py -m ai_local_knowledge_base.cli mcp permissions
+
+& $py -m ai_local_knowledge_base.cli eval run `
+  --config configs/default.yaml `
+  --eval-path eval/questions/kb-eval-seed.yaml `
+  --report-path "D:\Develop\Knowledge\AI-KB\eval\reports\latest.json"
+```
+
+## 成熟化验证快照
+
+2026-04-30 已继续推进最终成熟系统能力并重新验证：
+
+- 源码编译：`compiled 27 files`
+- 全量测试：`Ran 56 tests ... OK`
+- 真实 AI-KB 索引重建：`document_count: 30`
+- `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: hybrid_rerank`、`retrieval_channels: sqlite_fts, vector`、`index_status: fresh`
+- MCP stdio resources：manifest 中 `kb://card/README.md` 可读，嵌套路径使用 `kb://card/cards%2Fresource.md` 编码后可读。
+- MCP stdio search：`search_kb_tool` 支持 `tags/source_types/min_confidence` 等 metadata filter 参数。
+- `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，支持配置 `official_rss`，单源失败会记录到 `failed_sources`。
+- `enabled_sources: official` 会展开为配置的 `official_rss`，避免裸 `official` 造成无 collector 失败。
+- `promote daily-to-cards`：无 `--confirmed` 返回 `status=blocked` 且不写文件，有 `--confirmed` 才写候选卡片。
+- 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
+- `latest-daily --days 3`：实际返回 1 篇日报，`count: 1`
+- 卡片 schema：`card_count: 24`、`invalid_count: 0`
+- 评估集：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.8666`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 1.0`
+- 控制字符扫描：`finding_count: 0`
+- Git 状态命令可运行：`## No commits yet on master`
+
+## MCP
+
+安装可选依赖后启动 stdio MCP Server：
+
+```powershell
+$env:PYTHONPATH="src"
+$env:AI_KB_ROOT="D:\Develop\Knowledge\AI-KB"
+$py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+& $py -m ai_local_knowledge_base.mcp_server.server
+```
+
+默认只读工具：
+
+- `search_kb_tool(query, top_k=5, tags=[], source_types=[], statuses=[], freshness=[], min_confidence="", path_prefixes=[])`
+- `read_card_tool(relative_path)`
+- `latest_daily_tool(topic, days=7)`
+- `find_related_projects_tool(topic, top_k=5)`
+- `tool_permissions_tool()`
+
+写入工具必须显式确认：
+
+- `promote_daily_to_card_tool(sources_path, topic, confirmed=false)`
+
+MCP resources：
+
+- `kb://manifest`
+- `kb://card/{relative_path}`
+
+详细接入和运维见：
+
+- `docs/codex-knowledge-workflow.md`
+- `docs/operations.md`
