@@ -120,7 +120,8 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 & $py -m ai_local_knowledge_base.cli eval run `
   --config configs/default.yaml `
   --eval-path eval/questions/kb-eval-seed.yaml `
-  --report-path "D:\Develop\Knowledge\AI-KB\eval\reports\latest.json"
+  --report-path "D:\Develop\Knowledge\AI-KB\eval\reports\latest.json" `
+  --top-k 5
 ```
 
 ## 成熟化验证快照
@@ -139,9 +140,9 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 - 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
 - `latest-daily --days 3`：实际返回 1 篇日报，`count: 1`
 - 卡片 schema：`card_count: 24`、`invalid_count: 0`
-- 评估集：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.8666`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 1.0`
+- 评估集（`top_k=5`）：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.8666`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 1.0`
 - 控制字符扫描：`finding_count: 0`
-- Git 状态命令可运行：`## No commits yet on master`
+- Git 功能基线提交：`3174242 feat: establish local knowledge base system`
 
 ## MCP
 
