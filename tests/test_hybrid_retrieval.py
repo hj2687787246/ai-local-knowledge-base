@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ai_local_knowledge_base.retrieval.search import SearchFilters, search_kb
 from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
@@ -172,6 +175,68 @@ class HybridRetrievalTests(unittest.TestCase):
             )
 
             self.assertEqual([result.relative_path for result in results], ["cards/zz-official.md"])
+
+    def test_search_kb_keeps_sqlite_results_when_dense_vector_query_key_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            (root / "cards" / "hybrid.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Hybrid Retrieval",
+                        "source_type: official",
+                        "source_url: https://example.com/hybrid",
+                        "updated_at: 2026-04-30",
+                        "confidence: high",
+                        "freshness: current",
+                        "---",
+                        "# Hybrid Retrieval",
+                        "BM25 and metadata filters keep retrieval available when vector backend is offline.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            records = build_manifest_records(
+                scan_markdown_files(root),
+                root,
+                chunker_version="markdown-aware-v1",
+                embedding_model="text-embedding-v4",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+            vector_path = root / "index" / "vector" / "vectors.json"
+            vector_path.parent.mkdir(parents=True)
+            vector_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "ai-local-kb-vector-v1",
+                        "embedding_provider": "dashscope",
+                        "requested_embedding_provider": "dashscope",
+                        "embedding_model": "text-embedding-v4",
+                        "embedding_dimension": 3,
+                        "embedding_api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "embedding_api_key_env": "DASHSCOPE_API_KEY",
+                        "vector_type": "dense",
+                        "document_count": 1,
+                        "documents": [
+                            {
+                                "relative_path": "cards/hybrid.md",
+                                "title": "Hybrid Retrieval",
+                                "vector": [1.0, 0.0, 0.0],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with patch.dict(os.environ, {}, clear=True):
+                results = search_kb(root, "BM25 metadata retrieval", top_k=3)
+
+            self.assertEqual(results[0].relative_path, "cards/hybrid.md")
+            self.assertIn("sqlite_fts", results[0].retrieval_channels)
+            self.assertNotIn("vector", results[0].retrieval_channels)
 
 
 if __name__ == "__main__":

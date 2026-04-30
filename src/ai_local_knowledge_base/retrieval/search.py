@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from ai_local_knowledge_base.storage.manifest import (
     scan_markdown_files,
 )
 from ai_local_knowledge_base.storage.manifest import _is_excluded
+from ai_local_knowledge_base.storage.embeddings import EmbeddingBackendError
 from ai_local_knowledge_base.storage.text_safety import detect_prompt_injection_flags
 
 
@@ -155,12 +157,16 @@ def search_kb(
         if vector_path.is_file():
             from ai_local_knowledge_base.storage.vector_index import search_vector_index
 
-            for vector_result in search_vector_index(
-                vector_path,
-                query,
-                top_k=max(top_k * 4, top_k),
-                filters=active_filters,
-            ):
+            try:
+                vector_results = search_vector_index(
+                    vector_path,
+                    query,
+                    top_k=max(top_k * 4, top_k),
+                    filters=active_filters,
+                )
+            except (EmbeddingBackendError, OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+                vector_results = []
+            for vector_result in vector_results:
                 current = candidates.get(vector_result.relative_path)
                 if current is not None:
                     candidates[vector_result.relative_path] = _with_rerank(

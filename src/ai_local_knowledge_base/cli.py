@@ -74,7 +74,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         vector_stats = rebuild_vector_index(
             config.knowledge_root,
             vector_path,
+            embedding_provider=config.index.embedding_provider,
             embedding_model=config.index.embedding_model,
+            embedding_dimension=config.index.embedding_dimension,
+            embedding_api_base=config.index.embedding_api_base,
+            embedding_api_key_env=config.index.embedding_api_key_env,
+            embedding_batch_size=config.index.embedding_batch_size,
+            embedding_fallback_provider=config.index.embedding_fallback_provider,
             exclude_patterns=config.exclude_patterns,
         )
         _print_json(

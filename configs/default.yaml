@@ -7,7 +7,13 @@ index:
   sqlite_dir: "D:/Develop/Knowledge/AI-KB/index/sqlite"
   vector_dir: "D:/Develop/Knowledge/AI-KB/index/vector"
   chunker_version: "markdown-aware-v1"
-  embedding_model: "local-token-v1"
+  embedding_provider: "dashscope"
+  embedding_model: "text-embedding-v4"
+  embedding_dimension: 1024
+  embedding_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  embedding_api_key_env: "DASHSCOPE_API_KEY"
+  embedding_batch_size: 10
+  embedding_fallback_provider: "local-token-v1"
 
 retrieval:
   top_k: 5

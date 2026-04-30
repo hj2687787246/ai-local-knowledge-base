@@ -15,14 +15,26 @@ class IndexConfig:
     :param sqlite_dir: SQLite 索引输出目录。
     :param vector_dir: 向量派生索引输出目录。
     :param chunker_version: Markdown 切块策略版本。
+    :param embedding_provider: 向量后端，支持 local-token-v1 或 dashscope。
     :param embedding_model: 向量表示模型或本地算法标识。
+    :param embedding_dimension: dense vector 维度；0 表示模型默认。
+    :param embedding_api_base: embedding API base，不包含具体接口路径。
+    :param embedding_api_key_env: 存放 API Key 的环境变量名。
+    :param embedding_batch_size: 单次 embedding 请求文本数量。
+    :param embedding_fallback_provider: embedding 后端不可用时的兜底后端。
     """
 
     manifest_dir: Path
     sqlite_dir: Path
     vector_dir: Path
     chunker_version: str
+    embedding_provider: str
     embedding_model: str
+    embedding_dimension: int
+    embedding_api_base: str
+    embedding_api_key_env: str
+    embedding_batch_size: int
+    embedding_fallback_provider: str
 
 
 @dataclass(frozen=True)
@@ -92,6 +104,10 @@ def load_config(config_path: Path | str) -> AppConfig:
     index = raw.get("index", {})
     retrieval = raw.get("retrieval", {})
     collectors = raw.get("collectors", {})
+    embedding_model = str(index.get("embedding_model", "local-token-v1"))
+    embedding_provider = str(
+        index.get("embedding_provider", "local-token-v1" if embedding_model.startswith("local-") else "dashscope")
+    )
     return AppConfig(
         knowledge_root=Path(str(raw["knowledge_root"])),
         index=IndexConfig(
@@ -99,7 +115,13 @@ def load_config(config_path: Path | str) -> AppConfig:
             sqlite_dir=Path(str(index["sqlite_dir"])),
             vector_dir=Path(str(index["vector_dir"])),
             chunker_version=str(index["chunker_version"]),
-            embedding_model=str(index["embedding_model"]),
+            embedding_provider=embedding_provider,
+            embedding_model=embedding_model,
+            embedding_dimension=int(index.get("embedding_dimension", 0)),
+            embedding_api_base=str(index.get("embedding_api_base", "https://dashscope.aliyuncs.com/compatible-mode/v1")),
+            embedding_api_key_env=str(index.get("embedding_api_key_env", "DASHSCOPE_API_KEY")),
+            embedding_batch_size=int(index.get("embedding_batch_size", 10)),
+            embedding_fallback_provider=str(index.get("embedding_fallback_provider", "local-token-v1")),
         ),
         retrieval=RetrievalConfig(
             top_k=int(retrieval.get("top_k", 5)),

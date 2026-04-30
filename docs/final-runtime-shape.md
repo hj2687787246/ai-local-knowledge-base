@@ -29,6 +29,7 @@ D:\Develop\Knowledge\AI-KB
 Set-Location "D:\Develop\Projects\ai-local-knowledge-base"
 $env:PYTHONPATH="src"
 $env:AI_KB_ROOT="D:\Develop\Knowledge\AI-KB"
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $py -m ai_local_knowledge_base.mcp_server.server
 ```
@@ -44,7 +45,8 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
       "cwd": "D:\\Develop\\Projects\\ai-local-knowledge-base",
       "env": {
         "PYTHONPATH": "src",
-        "AI_KB_ROOT": "D:\\Develop\\Knowledge\\AI-KB"
+        "AI_KB_ROOT": "D:\\Develop\\Knowledge\\AI-KB",
+        "DASHSCOPE_API_KEY": "<填你的千问 API Key>"
       }
     }
   }
@@ -62,9 +64,12 @@ Markdown 是主知识资产，manifest、SQLite/FTS 和 vector 都是可重建�
 ```powershell
 Set-Location "D:\Develop\Projects\ai-local-knowledge-base"
 $env:PYTHONPATH="src"
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
 ```
+
+默认向量后端为 DashScope `text-embedding-v4`，配置只保存 `embedding_api_key_env: DASHSCOPE_API_KEY`，真实 Key 不进入仓库。没有 Key 或调用失败时，系统按 `embedding_fallback_provider: local-token-v1` 退回本地词项向量；检索阶段 dense vector 不可用时，SQLite/FTS 仍然作为主通道返回结果。
 
 ### 2.3 采集和日报定时运行
 
@@ -120,6 +125,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 Set-Location "D:\Develop\Projects\ai-local-knowledge-base"
 $env:PYTHONPATH="src"
 $env:AI_KB_ROOT="D:\Develop\Knowledge\AI-KB"
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $py -m ai_local_knowledge_base.mcp_server.server
 ```
@@ -249,7 +255,7 @@ Codex 或指挥官遇到以下任务时必须先查本地知识库：
 以下是增强项，不阻断当前最终形态接入：
 
 1. 扩充真实 `source_type=official` 官方文档卡片。
-2. 接入更强 embedding 或 rerank 后端。
+2. 在现有 DashScope embedding 基础上继续接入外部 rerank 后端。
 3. 增加更多主题的日报采集任务。
 4. 接入更多 MCP client。
 5. 将 MCP 从本地 `stdio` 升级为远程 HTTP 服务。

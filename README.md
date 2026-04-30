@@ -41,7 +41,7 @@ docs/           方案、边界、实现记录
 阶段只是内部施工节奏，不是交付终点。当前目标是完整本地工程知识库系统：
 
 1. Markdown 是主知识资产。
-2. SQLite/FTS、轻量向量索引和 rerank 是可重建派生层。
+2. SQLite/FTS、DashScope dense vector / 本地词项向量兜底和 rerank 是可重建派生层。
 3. 检索结果携带 metadata filter、可信度、新鲜度、来源审计和安全标记。
 4. MCP tools/resources 提供统一接口，写入能力必须确认。
 5. GitHub、arXiv、HN、官方 RSS/Atom 采集器可配置、可限量、可失败降级。
@@ -57,8 +57,8 @@ docs/           方案、边界、实现记录
 1. 从 `configs/default.yaml` 加载知识库、manifest、SQLite、向量索引和检索配置。
 2. 从 Markdown 重建 manifest，并记录 `sha256`、`indexed_at`、`chunker_version`、`embedding_model`、`index_status`。
 3. 默认排除 `.env`、真实凭据、密钥文件、构建产物、缓存目录和依赖目录。
-4. 重建 SQLite/FTS 派生索引和轻量本地向量派生索引。
-5. `search_kb` 使用混合检索链路：SQLite/FTS、SQLite 表内 CJK 兜底、轻量向量召回、metadata filter、rerank、Markdown 降级；metadata filter 在候选截断前执行。
+4. 重建 SQLite/FTS 派生索引和向量派生索引；默认配置优先使用 DashScope `text-embedding-v4`，缺少 `DASHSCOPE_API_KEY` 时退回 `local-token-v1`。
+5. `search_kb` 使用混合检索链路：SQLite/FTS、SQLite 表内 CJK 兜底、向量召回、metadata filter、rerank、Markdown 降级；metadata filter 在候选截断前执行，dense vector 查询失败时不会拖垮主检索链路。
 6. 通过 CLI 或 MCP payload 执行 `search_kb`、`read_card`、`latest_daily`、`find_related_projects`、resources list 和权限查询；manifest 中的 resource URI 可被真实 MCP client 直接读取。
 7. 生成主题日报和 `sources-YYYY-MM-DD.json`，单来源失败记录到 `failed_sources`。
 8. 将日报来源升级为候选知识卡片，默认保留 `status: candidate`，CLI 和 MCP 写入工具都必须显式确认。
@@ -70,6 +70,7 @@ docs/           方案、边界、实现记录
 
 ```powershell
 $env:PYTHONPATH="src"
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 
 & $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
@@ -144,6 +145,32 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 - 控制字符扫描：`finding_count: 0`
 - Git 功能基线提交：`3174242 feat: establish local knowledge base system`
 
+## 向量模型
+
+默认配置使用千问 / DashScope OpenAI compatible embeddings：
+
+```yaml
+index:
+  embedding_provider: "dashscope"
+  embedding_model: "text-embedding-v4"
+  embedding_dimension: 1024
+  embedding_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  embedding_api_key_env: "DASHSCOPE_API_KEY"
+  embedding_fallback_provider: "local-token-v1"
+```
+
+真实 API Key 只放在本机环境变量，不写入仓库：
+
+```powershell
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
+```
+
+如果定时任务需要长期使用，可写到用户级环境变量后重新打开终端：
+
+```powershell
+[Environment]::SetEnvironmentVariable("DASHSCOPE_API_KEY", "<填你的千问 API Key>", "User")
+```
+
 ## MCP
 
 安装可选依赖后启动 stdio MCP Server：
@@ -151,6 +178,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 ```powershell
 $env:PYTHONPATH="src"
 $env:AI_KB_ROOT="D:\Develop\Knowledge\AI-KB"
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $py -m ai_local_knowledge_base.mcp_server.server
 ```

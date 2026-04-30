@@ -25,7 +25,7 @@ configs/default.yaml
 
 ## 2. 索引
 
-重建 manifest、SQLite/FTS 和轻量向量索引：
+重建 manifest、SQLite/FTS 和向量索引：
 
 ```powershell
 & $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
@@ -38,9 +38,18 @@ document_count
 manifest_path
 sqlite.sqlite_path
 vector.vector_path
+vector.embedding_provider
 ```
 
 Markdown 修改后必须重建索引；如果索引缺失或过期，`search_kb` 会降级 Markdown 扫描并返回 `index_status`。
+
+默认配置优先使用 DashScope `text-embedding-v4` 生成 dense vector。真实 API Key 只从环境变量读取，不写入配置文件：
+
+```powershell
+$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
+```
+
+如果没有设置 `DASHSCOPE_API_KEY`，索引重建会按 `embedding_fallback_provider: local-token-v1` 退回本地词项向量；如果检索阶段 dense vector 查询失败，系统仍返回 SQLite/FTS 结果，只是本次不会带 `vector` 召回通道。
 
 ## 3. 检索
 

@@ -23,7 +23,13 @@ class ConfigTests(unittest.TestCase):
                         '  sqlite_dir: "D:/Develop/Knowledge/AI-KB/index/sqlite"',
                         '  vector_dir: "D:/Develop/Knowledge/AI-KB/index/vector"',
                         '  chunker_version: "markdown-aware-v1"',
-                        '  embedding_model: "local-hash-v1"',
+                        '  embedding_provider: "dashscope"',
+                        '  embedding_model: "text-embedding-v4"',
+                        "  embedding_dimension: 1024",
+                        '  embedding_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"',
+                        '  embedding_api_key_env: "DASHSCOPE_API_KEY"',
+                        "  embedding_batch_size: 10",
+                        '  embedding_fallback_provider: "local-token-v1"',
                         "",
                         "retrieval:",
                         "  top_k: 7",
@@ -52,7 +58,13 @@ class ConfigTests(unittest.TestCase):
 
             self.assertEqual(config.knowledge_root.as_posix(), "D:/Develop/Knowledge/AI-KB")
             self.assertEqual(config.index.chunker_version, "markdown-aware-v1")
-            self.assertEqual(config.index.embedding_model, "local-hash-v1")
+            self.assertEqual(config.index.embedding_provider, "dashscope")
+            self.assertEqual(config.index.embedding_model, "text-embedding-v4")
+            self.assertEqual(config.index.embedding_dimension, 1024)
+            self.assertEqual(config.index.embedding_api_base, "https://dashscope.aliyuncs.com/compatible-mode/v1")
+            self.assertEqual(config.index.embedding_api_key_env, "DASHSCOPE_API_KEY")
+            self.assertEqual(config.index.embedding_batch_size, 10)
+            self.assertEqual(config.index.embedding_fallback_provider, "local-token-v1")
             self.assertEqual(config.retrieval.top_k, 7)
             self.assertTrue(config.retrieval.require_source)
             self.assertTrue(config.retrieval.rerank_enabled)
