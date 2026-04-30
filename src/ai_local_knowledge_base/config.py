@@ -88,6 +88,15 @@ class NotificationConfig:
     :param email_to: 收件人列表。
     :param use_tls: 是否启用 STARTTLS。
     :param dry_run: 默认是否只生成预览。
+    :param summarizer_enabled: 是否启用邮件发送前的中文总结。
+    :param summarizer_provider: 总结器类型，支持 none 或 dashscope_chat。
+    :param summarizer_command: 兼容旧配置的保留字段，当前运行主链路不调用本地 CLI。
+    :param summarizer_timeout_seconds: 总结超时秒数。
+    :param summarizer_top_k: 送入总结器的来源条数上限。
+    :param summarizer_fallback_provider: 兼容旧配置的保留字段，Qwen 失败时直接退回规则摘要。
+    :param summarizer_model: Qwen/DashScope 聊天模型名。
+    :param summarizer_api_base: Qwen/DashScope OpenAI compatible API base。
+    :param summarizer_api_key_env: Qwen/DashScope API Key 环境变量名。
     """
 
     email_enabled: bool
@@ -99,6 +108,15 @@ class NotificationConfig:
     email_to: tuple[str, ...]
     use_tls: bool
     dry_run: bool
+    summarizer_enabled: bool = False
+    summarizer_provider: str = "none"
+    summarizer_command: str = "codex"
+    summarizer_timeout_seconds: int = 120
+    summarizer_top_k: int = 5
+    summarizer_fallback_provider: str = "none"
+    summarizer_model: str = "qwen-plus"
+    summarizer_api_base: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    summarizer_api_key_env: str = "DASHSCOPE_API_KEY"
 
 
 @dataclass(frozen=True)
@@ -177,6 +195,15 @@ def load_config(config_path: Path | str) -> AppConfig:
             email_to=_parse_csv_tuple(notifications.get("email_to", "")),
             use_tls=bool(notifications.get("use_tls", True)),
             dry_run=bool(notifications.get("dry_run", True)),
+            summarizer_enabled=bool(notifications.get("summarizer_enabled", False)),
+            summarizer_provider=str(notifications.get("summarizer_provider", "none")),
+            summarizer_command=str(notifications.get("summarizer_command", "codex")),
+            summarizer_timeout_seconds=int(notifications.get("summarizer_timeout_seconds", 120)),
+            summarizer_top_k=int(notifications.get("summarizer_top_k", 5)),
+            summarizer_fallback_provider=str(notifications.get("summarizer_fallback_provider", "none")),
+            summarizer_model=str(notifications.get("summarizer_model", "qwen-plus")),
+            summarizer_api_base=str(notifications.get("summarizer_api_base", "https://dashscope.aliyuncs.com/compatible-mode/v1")),
+            summarizer_api_key_env=str(notifications.get("summarizer_api_key_env", "DASHSCOPE_API_KEY")),
         ),
         exclude_patterns=tuple(str(pattern) for pattern in raw.get("exclude_patterns", [])),
     )

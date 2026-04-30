@@ -135,8 +135,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
   -Config configs/default.yaml `
   -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
   -Topic "agent rag" `
-  -Date "2026-04-30" `
-  -EmailDryRun
+  -Date "2026-04-30"
 ```
 
 ## 成熟化验证快照
@@ -151,7 +150,8 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 - MCP stdio search：`search_kb_tool` 支持 `tags/source_types/min_confidence` 等 metadata filter 参数。
 - `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，支持配置 `official_rss`，单源失败会记录到 `failed_sources`。
 - 真实 `daily build`：`item_count: 30`，sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-- 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取。
+- 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取；邮件正文会直接调用 Qwen / DashScope Chat 生成中文技术摘要，失败时退回规则摘要。
+- 自动沉淀：每日维护脚本会在采集后执行 `promote daily-to-cards --confirmed`，把来源自动写入 `D:\Develop\Knowledge\AI-KB\cards\agent-rag\`，默认状态 `candidate`。
 - 每日维护脚本：`scripts/daily-maintenance.ps1` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
 - Windows 计划任务：`AI-KB-Daily-Maintenance` 已创建，状态 `Ready`，每天 23:30 运行。
 - `enabled_sources: official` 会展开为配置的 `official_rss`，避免裸 `official` 造成无 collector 失败。
@@ -162,6 +162,20 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 - 评估集（`top_k=5`）：`question_count: 20`、`top_k_hit_rate: 1.0`、`mrr: 0.875`、`source_completeness: 1.0`、`sensitive_leakage_count: 0`、`stale_knowledge_hit_count: 0`、`must_not_include_violation_count: 0`、`answer_point_coverage: 0.9846153846153847`
 - 控制字符扫描：`finding_count: 0`
 - Git 功能基线提交：`3174242 feat: establish local knowledge base system`
+
+## 本地采集落盘位置
+
+每日采集不会把资料写进代码仓，而是写入真实知识资产目录：
+
+```text
+D:\Develop\Knowledge\AI-KB\daily\agent-rag\2026-04-30.md
+D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json
+D:\Develop\Knowledge\AI-KB\cards\agent-rag\
+D:\Develop\Knowledge\AI-KB\index\
+D:\Develop\Knowledge\AI-KB\ops\runs\
+```
+
+当前采集器主要保存来源元数据、评分、热度信号和 URL；完整网页正文未作为 raw snapshot 落盘。
 
 ## 向量模型
 

@@ -85,7 +85,7 @@ D:\Develop\Knowledge\AI-KB
 
 3. 邮件摘要
    - 每日采集完成后发到用户邮箱。
-   - 邮件必须突出技术点、创新点、可借鉴实现、风险点、建议沉淀的卡片。
+   - 邮件必须直接用 Qwen / DashScope Chat 生成中文技术摘要，再突出技术点、创新点、可借鉴实现、风险点和已自动沉淀的候选卡片。
    - 邮箱密码只从环境变量读取，不进入仓库。
    - dry-run 默认只生成预览，不要求真实 SMTP 密码。
 
@@ -203,8 +203,8 @@ D:\Develop\Knowledge\AI-KB\daily\<topic>\sources-<YYYY-MM-DD>.json
 5. 风险和不成熟点
    过期风险、缺少官方依据、只适合参考的候选资料。
 
-6. 建议沉淀为知识卡片
-   给出候选标题、来源和推荐理由。
+6. 已自动沉淀为候选知识卡片
+   给出已写入的候选卡片路径、来源和状态。
 
 7. 失败来源
    哪些采集源失败，失败是否影响今天结果。
@@ -230,11 +230,18 @@ notifications:
   email_to: "1814518742@qq.com"
   use_tls: true
   dry_run: false
+  summarizer_enabled: true
+  summarizer_provider: "dashscope_chat"
+  summarizer_timeout_seconds: 180
+  summarizer_top_k: 5
+  summarizer_model: "qwen-plus"
+  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  summarizer_api_key_env: "DASHSCOPE_API_KEY"
 ```
 
 ### 5.5 候选卡片升级
 
-日报不能自动变成长期知识卡片。必须先人工确认或主控窗口确认：
+日报会自动沉淀为候选知识卡片，但不能自动变成已审核长期知识。每日维护脚本使用确认过的固定流程执行：
 
 ```powershell
 & $py -m ai_local_knowledge_base.cli promote daily-to-cards `
@@ -244,7 +251,7 @@ notifications:
   --confirmed
 ```
 
-升级后默认：
+自动沉淀后默认：
 
 ```text
 status: candidate
@@ -402,12 +409,13 @@ scripts/send-daily-email.ps1
 
 ```text
 1. daily build
-2. send daily email summary
-3. index rebuild
-4. cards validate
-5. eval run --top-k 5
-6. scan_control_chars
-7. write ops run record
+2. promote daily-to-cards --confirmed
+3. send daily email summary
+4. index rebuild
+5. cards validate
+6. eval run --top-k 5
+7. scan_control_chars
+8. write ops run record
 ```
 
 ## 9. Windows 计划任务

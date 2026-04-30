@@ -53,6 +53,7 @@ $paths = @{}
 $failedSources = @()
 $email = @{}
 $index = @{}
+$promotion = @{}
 $cards = @{}
 $eval = @{}
 $controlChar = @{}
@@ -105,6 +106,18 @@ try {
         $paths.daily_path = $daily.daily_path
         $paths.sources_path = $daily.sources_path
         $failedSources = @($daily.failed_sources)
+    }
+
+    $promotion = Invoke-AiKbJsonCommand -Name "promote daily-to-cards" -Arguments @(
+        "-m", "ai_local_knowledge_base.cli",
+        "promote", "daily-to-cards",
+        "--knowledge-root", $KnowledgeRoot,
+        "--sources-path", $paths.sources_path,
+        "--topic", $Topic,
+        "--confirmed"
+    )
+    if ($promotion -and $promotion.cards) {
+        $paths.card_paths = @($promotion.cards)
     }
 
     $notifyArgs = @(
@@ -169,6 +182,7 @@ finally {
         failed_sources = $failedSources
         email = $email
         index = $index
+        promotion = $promotion
         cards = $cards
         eval = $eval
         control_char = $controlChar

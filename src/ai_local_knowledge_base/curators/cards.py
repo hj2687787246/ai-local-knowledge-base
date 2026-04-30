@@ -29,10 +29,23 @@ def promote_sources_to_candidate_cards(
 
     paths: list[Path] = []
     for item in load_source_items(sources_path):
-        card_path = cards_dir / f"candidate-{_slugify(item.title)}.md"
+        card_path = candidate_card_path(root, topic=topic, title=item.title)
         card_path.write_text(_render_candidate_card(item_title=item.title, topic=topic, item=item), encoding="utf-8")
         paths.append(card_path)
     return paths
+
+
+def candidate_card_path(knowledge_root: Path | str, *, topic: str, title: str) -> Path:
+    """计算来源条目自动沉淀后的候选知识卡片路径。
+
+    :param knowledge_root: 知识库根目录。
+    :param topic: 主题名称。
+    :param title: 来源标题。
+    :return: 候选知识卡片路径。
+    """
+
+    root = Path(knowledge_root)
+    return root / "cards" / _slugify(topic) / f"candidate-{_slugify(title)}.md"
 
 
 def _render_candidate_card(*, item_title: str, topic: str, item: object) -> str:

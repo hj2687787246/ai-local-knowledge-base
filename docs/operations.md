@@ -170,7 +170,16 @@ notifications:
   email_to: "1814518742@qq.com"
   use_tls: true
   dry_run: false
+  summarizer_enabled: true
+  summarizer_provider: "dashscope_chat"
+  summarizer_timeout_seconds: 180
+  summarizer_top_k: 5
+  summarizer_model: "qwen-plus"
+  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  summarizer_api_key_env: "DASHSCOPE_API_KEY"
 ```
+
+启用 `dashscope_chat` 后，邮件会直接调用 Qwen / DashScope Chat 把英文来源整理成中文技术摘要；Qwen 超时、缺少 `DASHSCOPE_API_KEY` 或调用失败时不阻断邮件，会退回规则摘要。
 
 需要预览时仍可显式 dry-run：
 
@@ -201,7 +210,13 @@ $env:AI_KB_SMTP_PASSWORD="<填你的 SMTP 密码>"
 
 ## 6. 卡片升级
 
-先检查日报 sources JSON 是否准备升级；不带 `--confirmed` 时命令只返回阻断结果，不写文件：
+每日维护脚本会在 `daily build` 后自动执行候选卡片沉淀：
+
+```text
+D:\Develop\Knowledge\AI-KB\cards\agent-rag\
+```
+
+自动沉淀的卡片默认 `status: candidate`，属于知识库内容，但不是已审核高可信知识。人工命令仍保留确认门禁；不带 `--confirmed` 时命令只返回阻断结果，不写文件：
 
 ```powershell
 & $py -m ai_local_knowledge_base.cli promote daily-to-cards `
@@ -283,6 +298,7 @@ answer_point_coverage
 
 ```text
 daily build
+promote daily-to-cards --confirmed
 notify daily-email
 index rebuild
 cards validate

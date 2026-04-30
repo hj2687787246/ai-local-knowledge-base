@@ -56,6 +56,13 @@ class ConfigTests(unittest.TestCase):
                         '  email_to: "owner@example.com,reviewer@example.com"',
                         "  use_tls: true",
                         "  dry_run: true",
+                        "  summarizer_enabled: true",
+                        '  summarizer_provider: "dashscope_chat"',
+                        "  summarizer_timeout_seconds: 90",
+                        "  summarizer_top_k: 3",
+                        '  summarizer_model: "qwen-plus"',
+                        '  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"',
+                        '  summarizer_api_key_env: "DASHSCOPE_API_KEY"',
                         "",
                         "exclude_patterns:",
                         '  - ".git/**"',
@@ -97,6 +104,14 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.notifications.email_to, ("owner@example.com", "reviewer@example.com"))
             self.assertTrue(config.notifications.use_tls)
             self.assertTrue(config.notifications.dry_run)
+            self.assertTrue(config.notifications.summarizer_enabled)
+            self.assertEqual(config.notifications.summarizer_provider, "dashscope_chat")
+            self.assertEqual(config.notifications.summarizer_timeout_seconds, 90)
+            self.assertEqual(config.notifications.summarizer_top_k, 3)
+            self.assertEqual(config.notifications.summarizer_fallback_provider, "none")
+            self.assertEqual(config.notifications.summarizer_model, "qwen-plus")
+            self.assertEqual(config.notifications.summarizer_api_base, "https://dashscope.aliyuncs.com/compatible-mode/v1")
+            self.assertEqual(config.notifications.summarizer_api_key_env, "DASHSCOPE_API_KEY")
             self.assertEqual(config.exclude_patterns, (".git/**", "**/.env"))
 
 

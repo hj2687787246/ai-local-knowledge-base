@@ -39,6 +39,7 @@ class EmailSummaryTests(unittest.TestCase):
             preview_text = preview_path.read_text(encoding="utf-8")
             self.assertEqual(result["status"], "dry_run")
             self.assertIn("[AI-KB] agent rag 技术日报 2026-04-30", result["subject"])
+            self.assertEqual(result["summarizer_status"], "disabled")
             self.assertIn("技术点", preview_text)
             self.assertIn("https://github.com/example/agent-rag", preview_text)
             self.assertNotIn("secret-password", preview_text)
@@ -63,6 +64,93 @@ class EmailSummaryTests(unittest.TestCase):
 
             self.assertEqual(result["status"], "blocked")
             self.assertIn("AI_KB_SMTP_PASSWORD", result["error"])
+
+    def test_daily_email_uses_qwen_summary_when_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sources_path = self._write_sources(Path(temp_dir))
+            preview_path = Path(temp_dir) / "preview.eml"
+            settings = NotificationConfig(
+                email_enabled=True,
+                smtp_host="smtp.example.com",
+                smtp_port=587,
+                smtp_username="bot@example.com",
+                smtp_password_env="AI_KB_SMTP_PASSWORD",
+                email_from="bot@example.com",
+                email_to=("owner@example.com",),
+                use_tls=True,
+                dry_run=True,
+                summarizer_enabled=True,
+                summarizer_provider="dashscope_chat",
+                summarizer_timeout_seconds=30,
+                summarizer_top_k=5,
+                summarizer_model="qwen-plus",
+                summarizer_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
+                summarizer_api_key_env="DASHSCOPE_API_KEY",
+            )
+
+            def fake_dashscope(url: str, headers: dict[str, str], payload: dict[str, object], timeout: int) -> dict[str, object]:
+                self.assertIn("/chat/completions", url)
+                self.assertEqual(headers["Authorization"], "Bearer fake-key")
+                self.assertEqual(payload["model"], "qwen-plus")
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "1. 今日重点\n- 这是一份 Qwen 中文总结，说明 Agent RAG 的工程价值。\n"
+                                "2. 技术点\n- 关注检索、工具调用和来源审计。\n"
+                            }
+                        }
+                    ]
+                }
+
+            with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "fake-key"}, clear=False):
+                with patch("ai_local_knowledge_base.notifications.email_summary._post_dashscope_chat_json", fake_dashscope):
+                    result = send_daily_email_summary(sources_path, settings, dry_run=True, preview_path=preview_path)
+
+            preview_text = preview_path.read_text(encoding="utf-8")
+            self.assertEqual(result["summarizer_status"], "dashscope_chat")
+            self.assertIn("Qwen 中文总结", preview_text)
+            self.assertIn("这是一份 Qwen 中文总结", preview_text)
+            self.assertNotIn("2. 今日结论", preview_text)
+            self.assertIn("已自动沉淀为候选知识卡片", preview_text)
+            self.assertIn("candidate-agent-rag-implementation.md", preview_text)
+            self.assertIn("本地落盘位置", preview_text)
+            self.assertIn(str(sources_path), preview_text)
+
+    def test_daily_email_falls_back_to_rules_when_qwen_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sources_path = self._write_sources(Path(temp_dir))
+            preview_path = Path(temp_dir) / "preview.eml"
+            settings = NotificationConfig(
+                email_enabled=True,
+                smtp_host="smtp.example.com",
+                smtp_port=587,
+                smtp_username="bot@example.com",
+                smtp_password_env="AI_KB_SMTP_PASSWORD",
+                email_from="bot@example.com",
+                email_to=("owner@example.com",),
+                use_tls=True,
+                dry_run=True,
+                summarizer_enabled=True,
+                summarizer_provider="dashscope_chat",
+                summarizer_timeout_seconds=1,
+                summarizer_top_k=5,
+                summarizer_model="qwen-plus",
+                summarizer_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
+                summarizer_api_key_env="DASHSCOPE_API_KEY",
+            )
+
+            def fake_dashscope(url: str, headers: dict[str, str], payload: dict[str, object], timeout: int) -> dict[str, object]:
+                raise RuntimeError("dashscope_unavailable")
+
+            with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "fake-key"}, clear=False):
+                with patch("ai_local_knowledge_base.notifications.email_summary._post_dashscope_chat_json", fake_dashscope):
+                    result = send_daily_email_summary(sources_path, settings, dry_run=True, preview_path=preview_path)
+
+            preview_text = preview_path.read_text(encoding="utf-8")
+            self.assertEqual(result["summarizer_status"], "dashscope_chat_error:RuntimeError")
+            self.assertIn("Qwen 中文总结暂不可用", preview_text)
+            self.assertIn("今日结论", preview_text)
 
     def test_notify_daily_email_cli_dry_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -12,6 +12,8 @@ class OpsScriptTests(unittest.TestCase):
         script_text = script_path.read_text(encoding="utf-8")
 
         self.assertIn("daily build", script_text)
+        self.assertIn("promote daily-to-cards", script_text)
+        self.assertIn("--confirmed", script_text)
         self.assertIn("notify daily-email", script_text)
         self.assertIn("index rebuild", script_text)
         self.assertIn("cards validate", script_text)

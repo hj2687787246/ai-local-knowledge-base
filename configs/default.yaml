@@ -40,6 +40,13 @@ notifications:
   email_to: "1814518742@qq.com"
   use_tls: true
   dry_run: false
+  summarizer_enabled: true
+  summarizer_provider: "dashscope_chat"
+  summarizer_timeout_seconds: 180
+  summarizer_top_k: 5
+  summarizer_model: "qwen-plus"
+  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  summarizer_api_key_env: "DASHSCOPE_API_KEY"
 
 exclude_patterns:
   - ".git/**"

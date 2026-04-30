@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import os
 import smtplib
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
 from ai_local_knowledge_base.collectors.daily import SourceItem, daily_final_score, load_source_items
 from ai_local_knowledge_base.config import NotificationConfig
+from ai_local_knowledge_base.curators.cards import candidate_card_path
 
 
 def send_daily_email_summary(
@@ -36,7 +39,22 @@ def send_daily_email_summary(
     items = load_source_items(sources_path)
     failed_sources = list(payload.get("failed_sources", []))
     subject = f"[AI-KB] {topic} 技术日报 {date}".strip()
-    body = build_daily_email_body(topic=topic, date=date, items=items, failed_sources=failed_sources)
+    model_summary, summarizer_status = _build_model_summary_if_enabled(
+        topic=topic,
+        date=date,
+        items=items,
+        failed_sources=failed_sources,
+        settings=settings,
+    )
+    body = build_daily_email_body(
+        topic=topic,
+        date=date,
+        items=items,
+        failed_sources=failed_sources,
+        sources_path=Path(sources_path),
+        model_summary=model_summary,
+        summarizer_status=summarizer_status,
+    )
 
     if effective_dry_run:
         preview = Path(preview_path) if preview_path else Path(sources_path).with_suffix(".email-preview.txt")
@@ -49,10 +67,17 @@ def send_daily_email_summary(
             "subject": subject,
             "preview_path": str(preview),
             "recipient_count": len(settings.email_to),
+            "summarizer_status": summarizer_status,
         }
 
     if not settings.email_enabled:
-        return {"status": "disabled", "dry_run": False, "sent": False, "subject": subject}
+        return {
+            "status": "disabled",
+            "dry_run": False,
+            "sent": False,
+            "subject": subject,
+            "summarizer_status": summarizer_status,
+        }
 
     password = os.environ.get(settings.smtp_password_env)
     if not password:
@@ -62,6 +87,7 @@ def send_daily_email_summary(
             "sent": False,
             "subject": subject,
             "error": f"Missing SMTP password env: {settings.smtp_password_env}",
+            "summarizer_status": summarizer_status,
         }
 
     message = EmailMessage()
@@ -83,6 +109,7 @@ def send_daily_email_summary(
         "sent": True,
         "subject": subject,
         "recipient_count": len(settings.email_to),
+        "summarizer_status": summarizer_status,
     }
 
 
@@ -92,6 +119,9 @@ def build_daily_email_body(
     date: str,
     items: list[SourceItem],
     failed_sources: list[object],
+    sources_path: Path | None = None,
+    model_summary: str = "",
+    summarizer_status: str = "disabled",
 ) -> str:
     """构造日报邮件正文。
 
@@ -107,8 +137,35 @@ def build_daily_email_body(
     lines = [
         f"{topic} 技术日报 {date}",
         "",
-        "1. 今日结论",
+        "1. Qwen 中文总结",
     ]
+    if model_summary.strip():
+        lines.extend(
+            [
+                model_summary.strip(),
+                "",
+                "2. 来源追溯",
+                *_source_trace_lines(top_items),
+                "",
+                "3. 已自动沉淀为候选知识卡片",
+                *_card_candidate_lines(top_items, sources_path),
+                "",
+                "4. 本地落盘位置",
+                *_local_path_lines(sources_path, date),
+                "",
+                "5. 失败来源",
+                *_failed_source_lines(failed_sources),
+            ]
+        )
+        return "\n".join(lines).strip() + "\n"
+    else:
+        lines.extend([f"Qwen 中文总结暂不可用（{summarizer_status}），以下为规则摘要。", ""])
+
+    lines.extend(
+        [
+            "2. 今日结论",
+        ]
+    )
     if top_items:
         for item in top_items:
             lines.append(f"- {item.title}：{item.summary_zh or '暂无摘要'} 来源：{item.url}")
@@ -118,26 +175,177 @@ def build_daily_email_body(
     lines.extend(
         [
             "",
-            "2. 技术点",
+            "3. 技术点",
             *_topic_lines(top_items),
             "",
-            "3. 创新点",
+            "4. 创新点",
             *_innovation_lines(top_items),
             "",
-            "4. 可借鉴实现",
+            "5. 可借鉴实现",
             *_implementation_lines(top_items),
             "",
-            "5. 风险和不成熟点",
+            "6. 风险和不成熟点",
             *_risk_lines(top_items),
             "",
-            "6. 建议沉淀为知识卡片",
-            *_card_candidate_lines(top_items),
+            "7. 已自动沉淀为候选知识卡片",
+            *_card_candidate_lines(top_items, sources_path),
             "",
-            "7. 失败来源",
+            "8. 本地落盘位置",
+            *_local_path_lines(sources_path, date),
+            "",
+            "9. 失败来源",
             *_failed_source_lines(failed_sources),
         ]
     )
     return "\n".join(lines).strip() + "\n"
+
+
+def _build_model_summary_if_enabled(
+    *,
+    topic: str,
+    date: str,
+    items: list[SourceItem],
+    failed_sources: list[object],
+    settings: NotificationConfig,
+) -> tuple[str, str]:
+    if not settings.summarizer_enabled:
+        return "", "disabled"
+    if settings.summarizer_provider != "dashscope_chat":
+        return "", f"unsupported_provider:{settings.summarizer_provider}"
+    try:
+        summary = _summarize_with_dashscope_chat(
+            topic=topic,
+            date=date,
+            items=items,
+            failed_sources=failed_sources,
+            settings=settings,
+        )
+        return summary, "dashscope_chat"
+    except Exception as exc:
+        return "", f"dashscope_chat_error:{exc.__class__.__name__}"
+
+
+def _build_summary_prompt(topic: str, date: str, items: list[SourceItem], failed_sources: list[object]) -> str:
+    source_payload = [
+        {
+            "index": index,
+            "title": item.title,
+            "url": item.url,
+            "source_type": item.source_type,
+            "summary": item.summary_zh,
+            "tags": list(item.tags),
+            "popularity_score": item.popularity_score,
+            "popularity_signals": item.popularity_signals,
+            "final_score": daily_final_score(item),
+        }
+        for index, item in enumerate(items, start=1)
+    ]
+    return (
+        "你是 AI 应用开发方向的每日技术情报编辑。请只根据下面 JSON 来源生成中文邮件摘要。\n"
+        "要求：\n"
+        "1. 用中文解释英文标题和英文摘要，让初学 AI 应用开发的人能看懂。\n"
+        "2. 不要编造来源中没有的信息；不确定就写“需要进一步查看原文”。\n"
+        "3. 保留来源编号，便于回到邮件里的 URL 追溯。\n"
+        "4. 输出固定栏目：今日重点、技术点、创新点、可借鉴实现、风险/不成熟点、已自动沉淀的候选知识卡片。\n"
+        "5. 每个栏目 2-5 条，语言简洁，避免英文堆砌。\n\n"
+        f"主题：{topic}\n"
+        f"日期：{date}\n"
+        f"失败来源：{json.dumps(failed_sources, ensure_ascii=False)}\n"
+        f"来源 JSON：\n{json.dumps(source_payload, ensure_ascii=False, indent=2)}\n"
+    )
+
+
+def _summarize_with_dashscope_chat(
+    *,
+    topic: str,
+    date: str,
+    items: list[SourceItem],
+    failed_sources: list[object],
+    settings: NotificationConfig,
+) -> str:
+    api_key = os.environ.get(settings.summarizer_api_key_env, "").strip()
+    if not api_key:
+        raise RuntimeError("missing_dashscope_api_key")
+    ranked = sorted(items, key=lambda item: (-daily_final_score(item), item.title.lower()))
+    prompt = _build_summary_prompt(topic, date, ranked[: max(settings.summarizer_top_k, 1)], failed_sources)
+    payload: dict[str, object] = {
+        "model": settings.summarizer_model,
+        "messages": [
+            {"role": "system", "content": "你是中文技术情报编辑，只输出中文邮件摘要。"},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0.2,
+    }
+    response = _post_dashscope_chat_json(
+        f"{settings.summarizer_api_base.rstrip('/')}/chat/completions",
+        {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        payload,
+        max(settings.summarizer_timeout_seconds, 1),
+    )
+    choices = response.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise RuntimeError("dashscope_missing_choices")
+    first = choices[0]
+    if not isinstance(first, dict):
+        raise RuntimeError("dashscope_invalid_choice")
+    message = first.get("message")
+    if not isinstance(message, dict):
+        raise RuntimeError("dashscope_missing_message")
+    content = str(message.get("content", "")).strip()
+    if not content:
+        raise RuntimeError("dashscope_empty_summary")
+    return content
+
+
+def _post_dashscope_chat_json(
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, object],
+    timeout: int,
+) -> dict[str, object]:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"dashscope_http_{exc.code}:{detail[:200]}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"dashscope_url_error:{exc.reason}") from exc
+    decoded = json.loads(raw)
+    if not isinstance(decoded, dict):
+        raise RuntimeError("dashscope_invalid_json")
+    return decoded
+
+
+def _local_path_lines(sources_path: Path | None, date: str) -> list[str]:
+    if sources_path is None:
+        return ["- 未提供 sources JSON 路径。"]
+    daily_path = sources_path.with_name(f"{date}.md") if date else sources_path.parent
+    knowledge_root = _infer_knowledge_root_from_sources_path(sources_path)
+    topic_slug = sources_path.parent.name
+    lines = [
+        f"- 日报 Markdown：{daily_path}",
+        f"- 来源 JSON：{sources_path}",
+    ]
+    if knowledge_root is not None:
+        lines.append(f"- 候选知识卡片目录：{knowledge_root / 'cards' / topic_slug}")
+        lines.append("- 当前采集器主要保存来源元数据、评分和链接；完整网页正文未作为 raw snapshot 落盘。")
+    return lines
+
+
+def _infer_knowledge_root_from_sources_path(sources_path: Path) -> Path | None:
+    if sources_path.parent.parent.name == "daily":
+        return sources_path.parent.parent.parent
+    return None
 
 
 def _load_sources_payload(sources_path: Path | str) -> dict[str, Any]:
@@ -160,6 +368,10 @@ def _topic_lines(items: list[SourceItem]) -> list[str]:
     return [f"- {item.title}：标签 {', '.join(item.tags) or '未标注'}，来源 {item.url}" for item in items] or ["- 暂无。"]
 
 
+def _source_trace_lines(items: list[SourceItem]) -> list[str]:
+    return [f"- 来源{index}：{item.title} | {item.source_type} | {item.url}" for index, item in enumerate(items, start=1)] or ["- 暂无。"]
+
+
 def _innovation_lines(items: list[SourceItem]) -> list[str]:
     return [f"- {item.title}：关注其实现差异、架构取舍或评估方法。" for item in items] or ["- 暂无。"]
 
@@ -179,8 +391,23 @@ def _risk_lines(items: list[SourceItem]) -> list[str]:
     return lines or ["- 暂无。"]
 
 
-def _card_candidate_lines(items: list[SourceItem]) -> list[str]:
-    return [f"- {item.title}：来源 {item.url}，推荐理由：{item.summary_zh or '候选资料。'}" for item in items] or ["- 暂无。"]
+def _card_candidate_lines(items: list[SourceItem], sources_path: Path | None) -> list[str]:
+    if not items:
+        return ["- 暂无。"]
+    knowledge_root = _infer_knowledge_root_from_sources_path(sources_path) if sources_path else None
+    topic = sources_path.parent.name.replace("-", " ") if sources_path else "unknown"
+    lines = []
+    for item in items:
+        if knowledge_root is not None:
+            path = candidate_card_path(knowledge_root, topic=topic, title=item.title)
+            lines.append(f"- {item.title}：已写入 {path}，状态 candidate，来源 {item.url}")
+        else:
+            lines.append(f"- {item.title}：已按 candidate 卡片规则沉淀，文件名 candidate-{_email_slugify(item.title)}.md，来源 {item.url}")
+    return lines
+
+
+def _email_slugify(text: str) -> str:
+    return "".join(char.lower() if char.isalnum() or "\u4e00" <= char <= "\u9fff" else "-" for char in text).strip("-")
 
 
 def _failed_source_lines(failed_sources: list[object]) -> list[str]:
