@@ -4,9 +4,31 @@
 
 ## 1. 一句话目标
 
-为 Codex、HermesAgent、小龙虾/OpenClaw 或其他 AI 编码助手建设一个本地优先的工程知识库，让 AI 在写代码、设计方案、排查问题之前，先检索并引用本地沉淀的官方资料、优秀开源实现、项目经验、踩坑记录和每日技术研究成果，再决定是否联网补充最新变化。
+为 Codex、HermesAgent、小龙虾/OpenClaw 或其他 AI 编码助手建设一个本地优先的 **AI 应用开发工程知识库**，让 AI 在写代码、设计方案、排查问题之前，先检索并引用本地沉淀的官方资料、优秀开源实现、项目经验、踩坑记录和每日技术研究成果，再决定是否联网补充最新变化。
 
-最终效果不是“收藏很多网页”，而是给 AI 一个可检索、可审计、可持续更新的本地工程脑，减少凭记忆造轮子、用过时 API、重复踩坑和每次从零搜索官网的问题。
+最终效果不是“收藏很多网页”，也不是只做 `RAG / Agent / MCP` 几个框架的小专题库，而是给 AI 一个可检索、可审计、可持续更新的本地工程脑，减少凭记忆造轮子、用过时 API、重复踩坑和每次从零搜索官网的问题。
+
+## 1.1 知识范围
+
+只要是 AI 应用开发中会影响选型、实现、调试、上线和复盘的内容，都属于可沉淀范围：
+
+| 分类 | 典型内容 |
+|---|---|
+| `llm-api` | OpenAI、Qwen、Anthropic、Gemini、模型适配、fallback、限流、重试 |
+| `llm-app-capability` | 流式输出、SSE、WebSocket、结构化输出、Function Calling、Tool Calling |
+| `rag` | 切块、索引、混合检索、RRF、rerank、引用、幻觉控制、评估 |
+| `agent` | ReAct、工作流 Agent、Memory、工具权限、多步骤任务、多智能体 |
+| `mcp` | tools/resources、stdio/HTTP、权限边界、Codex 接入 |
+| `orchestration` | LangGraph、工作流编排、状态机、失败恢复 |
+| `frameworks` | LangChain、LlamaIndex、Dify、Haystack、FastAPI AI 服务 |
+| `evaluation-observability` | LangSmith、Tracing、离线评估、日志、回放、质量指标 |
+| `deployment-ops` | Docker、环境变量、计划任务、成本、延迟、限流、重试、监控 |
+| `security` | 提示注入、敏感信息、工具越权、外部资料可信度 |
+| `frontend-ai-ux` | 聊天 UI、SSE/WebSocket、引用展示、长任务反馈 |
+| `project-patterns` | 项目结构、分层、测试、错误处理、可维护性 |
+| `interview-job` | 项目复述、面试表达、简历项目素材 |
+
+`agent-rag` 只是历史第一批主题，不是最终目录边界。
 
 ## 2. 背景与问题
 
@@ -92,17 +114,25 @@ D:\Develop\Knowledge\AI-KB
     raw-x\
 
   daily\
-    agent-rag\
-      2026-04-30.md
-      sources-2026-04-30.json
+    ai-application-architecture\
+    llm-api-structured-output-streaming\
+    rag-evaluation-hybrid-retrieval-rerank\
+    agent-tool-calling-workflow-memory\
+    mcp-server-resources-tools\
 
   cards\
-    agent-rag\
-      agentic-rag-implementation.md
-      graphrag-with-agent-planner.md
+    llm-api\
+    rag\
+    agent\
     mcp\
-      mcp-server-design.md
-      codex-mcp-local-rag.md
+    orchestration\
+    frameworks\
+    evaluation-observability\
+    deployment-ops\
+    security\
+    frontend-ai-ux\
+    project-patterns\
+    interview-job\
 
   official\
     openai\
@@ -217,13 +247,13 @@ rerank
 用户说：
 
 ```text
-帮我收集 agent rag 今天最新日报
+帮我收集 AI 应用开发今天最新日报
 ```
 
 系统执行：
 
-1. 解析主题：`agent rag`
-2. 自动扩展关键词：`agentic rag`、`multi-agent rag`、`GraphRAG agent`、`MCP RAG`、`memory agent` 等
+1. 解析主题：`ai application architecture`、`llm api structured output streaming`、`rag evaluation hybrid retrieval rerank` 等配置主题。
+2. 自动扩展关键词：`LLM API`、`SSE`、`structured output`、`agent tool calling`、`MCP resources`、`RAG evaluation`、`LangSmith tracing` 等。
 3. 搜 GitHub、官方 changelog、arXiv、HN、技术博客，X 作为可选补充源
 4. 去重、评分、按可信度排序
 5. 抓取 README、release、文章正文或论文摘要
@@ -233,8 +263,8 @@ rerank
 输出：
 
 ```text
-D:\Develop\Knowledge\AI-KB\daily\agent-rag\2026-04-30.md
-D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json
+D:\Develop\Knowledge\AI-KB\daily\<topic-slug>\2026-04-30.md
+D:\Develop\Knowledge\AI-KB\daily\<topic-slug>\sources-2026-04-30.json
 ```
 
 ### 5.2 每日自动采集
@@ -242,12 +272,17 @@ D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json
 Windows 任务计划程序或 Docker 定时器每天执行：
 
 ```powershell
-python run_daily.py --topic "agent rag"
-python run_daily.py --topic "mcp server"
-python run_daily.py --topic "openai api"
+.\scripts\daily-maintenance.ps1 -Config configs/default.yaml -KnowledgeRoot "D:\Develop\Knowledge\AI-KB"
 ```
 
 自动生成日报，但不自动把所有内容升级为长期知识。日报只是候选素材。
+
+默认轮转主题来自配置：
+
+```yaml
+collectors:
+  collection_topics: ai application architecture,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+```
 
 ### 5.3 从日报沉淀知识卡片
 
@@ -448,7 +483,7 @@ search_kb("不要造轮子 复用方案")
 
 ### 7.2 第二阶段：每日技术日报采集器
 
-目标：实现“帮我收集 agent rag 最新日报”。
+目标：实现“帮我收集 AI 应用开发最新日报”，覆盖模型接入、RAG、Agent、MCP、评估、部署、安全和前端体验，而不是只跑 `agent rag`。
 
 实现：
 
@@ -461,7 +496,7 @@ search_kb("不要造轮子 复用方案")
 
 验收：
 
-- `python run_daily.py --topic "agent rag"` 能生成当天日报。
+- `scripts/daily-maintenance.ps1` 不传 `-Topic` 时能按 `collection_topics` 生成多主题当天日报。
 - 每条摘要有来源 URL。
 - 重复链接不会反复出现。
 - X 不可用时日报仍正常生成。

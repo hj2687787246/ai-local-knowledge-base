@@ -243,6 +243,29 @@ class HybridRetrievalTests(unittest.TestCase):
 
             self.assertEqual(results[0].relative_path, "daily/agent-rag/2026-04-30.md")
 
+    def test_search_kb_favors_exact_daily_topic_slug_for_topic_query(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "daily" / "agent-rag").mkdir(parents=True)
+            (root / "daily" / "agent-tool-calling-workflow-memory").mkdir(parents=True)
+            (root / "daily" / "rag-evaluation-hybrid-retrieval-rerank").mkdir(parents=True)
+            (root / "daily" / "agent-rag" / "2026-04-30.md").write_text(
+                "# agent rag 技术日报\n\nGitHub HN arxiv 来源失败时单源失败不阻断。\n",
+                encoding="utf-8",
+            )
+            (root / "daily" / "agent-tool-calling-workflow-memory" / "2026-04-30.md").write_text(
+                "# agent workflow 技术日报\n\nagent GitHub HN arxiv 来源失败 日报 " * 4,
+                encoding="utf-8",
+            )
+            (root / "daily" / "rag-evaluation-hybrid-retrieval-rerank" / "2026-04-30.md").write_text(
+                "# rag evaluation 技术日报\n\nrag GitHub HN arxiv 来源失败 日报 " * 4,
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "agent rag 日报里 GitHub HN arxiv 来源失败如何处理？", top_k=3)
+
+            self.assertEqual(results[0].relative_path, "daily/agent-rag/2026-04-30.md")
+
     def test_search_kb_favors_template_for_knowledge_card_template_query(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"

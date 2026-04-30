@@ -39,6 +39,22 @@ class OpsScriptTests(unittest.TestCase):
         self.assertIn("$PSScriptRoot", script_text)
         self.assertIn("Set-Location -LiteralPath $RepoRoot", script_text)
 
+    def test_daily_maintenance_script_uses_configured_ai_app_topics(self) -> None:
+        script_path = Path("scripts/daily-maintenance.ps1")
+        script_text = script_path.read_text(encoding="utf-8")
+
+        self.assertIn("Get-CollectionTopicsFromConfig", script_text)
+        self.assertIn("$ActiveTopics", script_text)
+        self.assertIn("foreach ($CurrentTopic in $ActiveTopics)", script_text)
+        self.assertIn("ai application architecture", script_text)
+        self.assertIn("llm api structured output streaming", script_text)
+        self.assertIn("rag evaluation hybrid retrieval rerank", script_text)
+        self.assertIn("topic_runs", script_text)
+        self.assertIn("Write-DigestSourcesJson", script_text)
+        self.assertIn("digest_sources_path", script_text)
+        self.assertIn('Invoke-AiKbJsonCommand -Name "notify daily-email"', script_text)
+        self.assertNotIn('Invoke-AiKbJsonCommand -Name "notify daily-email: $CurrentTopic"', script_text)
+
 
 if __name__ == "__main__":
     unittest.main()

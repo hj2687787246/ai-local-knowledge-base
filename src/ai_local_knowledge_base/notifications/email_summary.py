@@ -52,6 +52,7 @@ def send_daily_email_summary(
         items=items,
         failed_sources=failed_sources,
         sources_path=Path(sources_path),
+        sources_payload=payload,
         model_summary=model_summary,
         summarizer_status=summarizer_status,
     )
@@ -120,6 +121,7 @@ def build_daily_email_body(
     items: list[SourceItem],
     failed_sources: list[object],
     sources_path: Path | None = None,
+    sources_payload: dict[str, Any] | None = None,
     model_summary: str = "",
     summarizer_status: str = "disabled",
 ) -> str:
@@ -148,7 +150,7 @@ def build_daily_email_body(
                 *_source_trace_lines(top_items),
                 "",
                 "3. 已自动沉淀为候选知识卡片",
-                *_card_candidate_lines(top_items, sources_path),
+                *_card_candidate_lines(top_items, sources_path, sources_payload),
                 "",
                 "4. 本地落盘位置",
                 *_local_path_lines(sources_path, date),
@@ -188,7 +190,7 @@ def build_daily_email_body(
             *_risk_lines(top_items),
             "",
             "7. 已自动沉淀为候选知识卡片",
-            *_card_candidate_lines(top_items, sources_path),
+            *_card_candidate_lines(top_items, sources_path, sources_payload),
             "",
             "8. 本地落盘位置",
             *_local_path_lines(sources_path, date),
@@ -391,9 +393,16 @@ def _risk_lines(items: list[SourceItem]) -> list[str]:
     return lines or ["- 暂无。"]
 
 
-def _card_candidate_lines(items: list[SourceItem], sources_path: Path | None) -> list[str]:
+def _card_candidate_lines(
+    items: list[SourceItem],
+    sources_path: Path | None,
+    sources_payload: dict[str, Any] | None = None,
+) -> list[str]:
     if not items:
         return ["- 暂无。"]
+    explicit_card_paths = list((sources_payload or {}).get("card_paths", []))
+    if explicit_card_paths:
+        return [f"- 已写入 {path}，状态 candidate。" for path in explicit_card_paths]
     knowledge_root = _infer_knowledge_root_from_sources_path(sources_path) if sources_path else None
     topic = sources_path.parent.name.replace("-", " ") if sources_path else "unknown"
     lines = []

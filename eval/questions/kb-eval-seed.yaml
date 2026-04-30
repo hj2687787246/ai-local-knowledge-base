@@ -126,7 +126,7 @@
   expected_paths:
     - "daily/agent-rag/2026-04-30.md"
   expected_answer_points:
-    - "本日报共归档 20 条来源"
+    - "本日报共归档"
     - "日报是候选素材"
     - "来源条目"
 

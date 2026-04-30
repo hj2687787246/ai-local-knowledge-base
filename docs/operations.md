@@ -118,11 +118,14 @@ safety_flags
 collectors:
   enabled_sources: github,arxiv,hn
   official_rss:
+  collection_topics: ai application architecture,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
   default_limit: 10
   timeout_seconds: 20
   rate_limit_seconds: 0
   continue_on_failure: true
 ```
+
+`collection_topics` 是每日维护默认轮转主题。它把知识库范围从 `agent rag` 扩到 AI 应用开发工程域，包括模型接入、流式输出、结构化输出、RAG、Agent、MCP、评估、可观测性、部署、成本、安全和前端体验。
 
 如需加入官方文档 RSS/Atom，在配置中填写逗号分隔列表：
 
@@ -290,16 +293,17 @@ answer_point_coverage
 .\scripts\daily-maintenance.ps1 `
   -Config configs/default.yaml `
   -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
-  -Topic "agent rag" `
   -Date "2026-04-30"
 ```
 
 脚本顺序固定为：
 
 ```text
-daily build
-promote daily-to-cards --confirmed
-notify daily-email
+foreach topic in collection_topics:
+  daily build
+  promote daily-to-cards --confirmed
+write digest sources JSON: daily/ai-app-development/sources-<date>.json
+notify daily-email once for AI 应用开发
 index rebuild
 cards validate
 eval run --top-k 5
@@ -307,10 +311,31 @@ scan_control_chars.py
 ops write-run-record
 ```
 
+临时只跑一个主题时再显式传：
+
+```powershell
+.\scripts\daily-maintenance.ps1 `
+  -Config configs/default.yaml `
+  -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
+  -Topic "agent rag" `
+  -Date "2026-04-30"
+```
+
 运行记录写入：
 
 ```text
 D:\Develop\Knowledge\AI-KB\ops\runs\<date>.json
+```
+
+运行记录会保留：
+
+```text
+topics
+topic_runs
+digest_sources_path
+failed_sources
+steps
+paths
 ```
 
 手动写入运行记录的 CLI：

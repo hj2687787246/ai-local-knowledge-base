@@ -5,10 +5,13 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ai_local_knowledge_base.retrieval.search import read_card, search_kb
 from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
+from ai_local_knowledge_base.storage.sqlite_index import SqliteSearchResult
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
+from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 
 
 class RetrievalTests(unittest.TestCase):
@@ -105,6 +108,138 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual(results[0].relative_path, "cards/stale.md")
             self.assertEqual(results[0].matched_by, "markdown_scan")
             self.assertEqual(results[0].index_status, "stale")
+
+    def test_search_kb_expands_ai_app_development_terms(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards" / "llm-api").mkdir(parents=True)
+            (root / "cards" / "llm-api" / "streaming.md").write_text(
+                "# Streaming Response\n\nUse SSE and server-sent events for token streaming responses.",
+                encoding="utf-8",
+            )
+            (root / "cards" / "evaluation-observability").mkdir(parents=True)
+            (root / "cards" / "evaluation-observability" / "tracing.md").write_text(
+                "# Observability\n\nLangSmith tracing helps evaluate LLM application workflows.",
+                encoding="utf-8",
+            )
+
+            streaming_results = search_kb(root, "流式输出怎么做", top_k=1)
+            observability_results = search_kb(root, "可观测性怎么做", top_k=1)
+
+            self.assertEqual(streaming_results[0].relative_path, "cards/llm-api/streaming.md")
+            self.assertEqual(
+                observability_results[0].relative_path,
+                "cards/evaluation-observability/tracing.md",
+            )
+
+    def test_search_kb_keeps_governance_docs_above_candidate_noise(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            root.mkdir()
+            (root / "ai-local-knowledge-base-final-plan.md").write_text(
+                "# 最终形态方案\n\n检索质量评估应该覆盖 Top-K、MRR、来源完整、敏感泄露、答案要点覆盖等指标。",
+                encoding="utf-8",
+            )
+            (root / "cards" / "ai-app-observability-evaluation-langsmith").mkdir(parents=True)
+            for index in range(24):
+                (root / "cards" / "ai-app-observability-evaluation-langsmith" / f"candidate-{index}.md").write_text(
+                    "\n".join(
+                        [
+                            "---",
+                            f"title: Candidate {index}",
+                            "tags: [ai, app, observability, evaluation, langsmith]",
+                            "source_type: github",
+                            "confidence: medium",
+                            "status: candidate",
+                            "freshness: check-before-implementation",
+                            "---",
+                            f"# Candidate {index}",
+                            "AI app observability evaluation langsmith evaluation metrics benchmark answer quality trace.",
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+            files = scan_markdown_files(root)
+            records = build_manifest_records(
+                files,
+                root,
+                chunker_version="markdown-aware-v1",
+                embedding_model="local-token-v1",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+            rebuild_vector_index(root, root / "index" / "vector" / "vectors.json", embedding_model="local-token-v1")
+
+            results = search_kb(root, "检索质量评估应该覆盖哪些指标？", top_k=5)
+
+            self.assertEqual(results[0].relative_path, "ai-local-knowledge-base-final-plan.md")
+
+    def test_search_kb_overfetches_index_candidates_before_final_rerank(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            root.mkdir()
+            (root / "ai-local-knowledge-base-final-plan.md").write_text(
+                "# 最终形态方案\n\n检索质量评估应该覆盖 Top-K、MRR、来源完整、敏感泄露、答案要点覆盖等指标。",
+                encoding="utf-8",
+            )
+            files = scan_markdown_files(root)
+            records = build_manifest_records(
+                files,
+                root,
+                chunker_version="markdown-aware-v1",
+                embedding_model="local-token-v1",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+
+            def fake_sqlite_search(*args: object, **kwargs: object) -> list[SqliteSearchResult]:
+                requested_top_k = int(kwargs["top_k"])
+                rows = [
+                    SqliteSearchResult(
+                        relative_path=f"cards/noise/candidate-{index:02d}.md",
+                        title=f"Candidate {index:02d}",
+                        excerpt="AI app observability evaluation langsmith.",
+                        source=f"https://example.com/candidate-{index:02d}",
+                        source_url=f"https://example.com/candidate-{index:02d}",
+                        source_path=f"cards/noise/candidate-{index:02d}.md",
+                        source_type="github",
+                        updated_at="2026-04-30",
+                        confidence="medium",
+                        status="candidate",
+                        freshness="check-before-implementation",
+                        score=1.0,
+                        tags=("ai", "evaluation", "langsmith"),
+                        matched_by="sqlite_scan",
+                        safety_flags=(),
+                    )
+                    for index in range(min(requested_top_k, 60))
+                ]
+                if requested_top_k >= 120:
+                    rows.append(
+                        SqliteSearchResult(
+                            relative_path="ai-local-knowledge-base-final-plan.md",
+                            title="最终形态方案",
+                            excerpt="检索质量评估应该覆盖 Top-K、MRR、来源完整、敏感泄露、答案要点覆盖等指标。",
+                            source="ai-local-knowledge-base-final-plan.md",
+                            source_url="",
+                            source_path="ai-local-knowledge-base-final-plan.md",
+                            source_type="unknown",
+                            updated_at="2026-04-30",
+                            confidence="unknown",
+                            status="unknown",
+                            freshness="unknown",
+                            score=30.0,
+                            tags=(),
+                            matched_by="sqlite_scan",
+                            safety_flags=(),
+                        )
+                    )
+                return rows[:requested_top_k]
+
+            with patch("ai_local_knowledge_base.storage.sqlite_index.search_sqlite_index", fake_sqlite_search):
+                results = search_kb(root, "检索质量评估应该覆盖哪些指标？", top_k=5)
+
+            self.assertEqual(results[0].relative_path, "ai-local-knowledge-base-final-plan.md")
 
     def test_read_card_rejects_paths_outside_knowledge_root(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

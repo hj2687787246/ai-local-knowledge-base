@@ -41,6 +41,7 @@ class ConfigTests(unittest.TestCase):
                         "collectors:",
                         "  enabled_sources: github,arxiv,hn,official",
                         "  official_rss: https://example.com/rss,https://docs.example.com/feed.xml",
+                        "  collection_topics: ai application architecture,llm api streaming,rag evaluation",
                         "  default_limit: 6",
                         "  timeout_seconds: 12",
                         "  rate_limit_seconds: 0.5",
@@ -91,6 +92,10 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(
                 config.collectors.official_rss,
                 ("https://example.com/rss", "https://docs.example.com/feed.xml"),
+            )
+            self.assertEqual(
+                config.collectors.collection_topics,
+                ("ai application architecture", "llm api streaming", "rag evaluation"),
             )
             self.assertEqual(config.collectors.default_limit, 6)
             self.assertEqual(config.collectors.timeout_seconds, 12)

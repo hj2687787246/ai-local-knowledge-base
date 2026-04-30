@@ -180,7 +180,7 @@ def _render_daily_markdown(topic: str, date: str, items: list[SourceItem], faile
                 "",
             ]
         )
-    lines.extend(["## 失败来源", ""])
+    lines.extend(["## 失败来源", "", "- 单源失败不阻断整份日报生成；失败源会记录在这里，后续可重试或更换来源。"])
     if failed_sources:
         for failure in failed_sources:
             lines.append(f"- {failure.get('source', 'unknown')}：{failure.get('error', '')}")

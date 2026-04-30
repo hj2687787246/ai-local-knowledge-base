@@ -152,6 +152,58 @@ class EmailSummaryTests(unittest.TestCase):
             self.assertIn("Qwen 中文总结暂不可用", preview_text)
             self.assertIn("今日结论", preview_text)
 
+    def test_daily_email_uses_explicit_card_paths_for_multi_topic_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            sources_dir = root / "daily" / "ai-app-development"
+            sources_dir.mkdir(parents=True)
+            sources_path = sources_dir / "sources-2026-04-30.json"
+            explicit_card = root / "cards" / "llm-api" / "candidate-streaming.md"
+            sources_path.write_text(
+                json.dumps(
+                    {
+                        "topic": "AI 应用开发",
+                        "date": "2026-04-30",
+                        "items": [
+                            {
+                                "title": "Streaming Response",
+                                "url": "https://example.com/streaming",
+                                "source_type": "official",
+                                "published_at": "2026-04-30",
+                                "fetched_at": "2026-04-30T09:00:00+08:00",
+                                "score": 0.9,
+                                "popularity_score": 0.7,
+                                "popularity_signals": {},
+                                "tags": ["llm-api", "sse"],
+                                "summary_zh": "介绍 SSE 流式输出。",
+                            }
+                        ],
+                        "card_paths": [str(explicit_card)],
+                        "failed_sources": [],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            preview_path = Path(temp_dir) / "preview.eml"
+            settings = NotificationConfig(
+                email_enabled=True,
+                smtp_host="smtp.example.com",
+                smtp_port=587,
+                smtp_username="bot@example.com",
+                smtp_password_env="AI_KB_SMTP_PASSWORD",
+                email_from="bot@example.com",
+                email_to=("owner@example.com",),
+                use_tls=True,
+                dry_run=True,
+            )
+
+            send_daily_email_summary(sources_path, settings, dry_run=True, preview_path=preview_path)
+
+            preview_text = preview_path.read_text(encoding="utf-8")
+            self.assertIn(str(explicit_card), preview_text)
+            self.assertNotIn("cards\\ai-app-development\\candidate-streaming-response.md", preview_text)
+
     def test_notify_daily_email_cli_dry_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"

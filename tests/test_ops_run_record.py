@@ -20,8 +20,15 @@ class OpsRunRecordTests(unittest.TestCase):
             payload = {
                 "status": "completed",
                 "topic": "agent rag",
+                "topics": ["agent rag", "llm api streaming"],
                 "steps": [{"name": "daily build", "status": "completed"}],
                 "paths": {"sources_path": "daily/agent-rag/sources-2026-04-30.json"},
+                "topic_runs": [
+                    {
+                        "topic": "llm api streaming",
+                        "paths": {"sources_path": "daily/llm-api-streaming/sources-2026-04-30.json"},
+                    }
+                ],
                 "failed_sources": [{"source": "hn", "error": "timeout"}],
             }
 
@@ -31,6 +38,8 @@ class OpsRunRecordTests(unittest.TestCase):
             self.assertEqual(record_path, root / "ops" / "runs" / "2026-04-30.json")
             self.assertEqual(record["date"], "2026-04-30")
             self.assertEqual(record["status"], "completed")
+            self.assertEqual(record["topics"], ["agent rag", "llm api streaming"])
+            self.assertEqual(record["topic_runs"][0]["topic"], "llm api streaming")
             self.assertEqual(record["failed_sources"][0]["source"], "hn")
             self.assertIn("recorded_at", record)
 

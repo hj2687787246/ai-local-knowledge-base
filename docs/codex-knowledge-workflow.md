@@ -13,9 +13,10 @@
 需要先查本地知识库：
 
 1. 新增功能、架构设计、复杂重构。
-2. 使用新框架、SDK、协议、MCP、Agent、RAG、评估系统。
+2. 使用新框架、SDK、协议、LLM API、流式输出、结构化输出、MCP、Agent、RAG、评估系统。
 3. 用户要求参考官方文档、历史实现、开源方案或“不要造轮子”。
-4. 涉及高变化 API，例如 OpenAI API、MCP、LangChain、LangGraph、前端框架。
+4. 涉及高变化 API，例如 OpenAI API、Qwen / DashScope、MCP、LangChain、LangGraph、前端框架。
+5. 涉及 AI 应用工程化问题，例如 SSE/WebSocket、成本、延迟、限流、重试、部署、提示注入、安全、可观测性和 LangSmith tracing。
 
 不强制检索：
 

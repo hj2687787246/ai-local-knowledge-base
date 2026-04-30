@@ -99,6 +99,7 @@ class DailyReportTests(unittest.TestCase):
             sources_payload = json.loads(paths.sources_path.read_text(encoding="utf-8"))
             self.assertEqual(sources_payload["failed_sources"], [{"source": "hn", "error": "timeout"}])
             self.assertIn("## 失败来源", daily_text)
+            self.assertIn("单源失败不阻断", daily_text)
             self.assertIn("hn：timeout", daily_text)
 
 

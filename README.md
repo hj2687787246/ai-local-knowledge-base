@@ -19,6 +19,22 @@ D:\Develop\Knowledge\AI-KB
 
 本仓库不直接沉淀长期知识内容；长期知识内容应写入 `D:\Develop\Knowledge\AI-KB`。
 
+## 项目定位
+
+本项目的知识边界是 **AI 应用开发工程知识库**，不是只服务 `RAG / Agent / MCP / LangChain / LangGraph` 的专题资料库。
+
+凡是会影响 AI 应用开发的选型、实现、调试、上线和复盘的资料，都属于可沉淀范围：
+
+- LLM API 接入、模型适配、流式输出、SSE、结构化输出、Function Calling / Tool Calling。
+- RAG、Agent、MCP、工作流编排、Memory、多智能体、权限边界。
+- LangChain、LangGraph、LlamaIndex、Dify、Haystack、FastAPI AI 服务等框架选型。
+- 评估、LangSmith / tracing、日志、回放、成本、延迟、限流、重试和部署运维。
+- 提示注入、敏感信息、外部资料可信度和工具越权防护。
+- AI 聊天前端、引用展示、长任务状态、SSE / WebSocket 交互。
+- 本地项目经验、踩坑记录、架构决策、面试表达和可复用工程模式。
+
+`agent-rag` 只是历史第一批主题，不是长期目录上限。
+
 ## 目录
 
 ```text
@@ -60,13 +76,14 @@ docs/           方案、边界、实现记录
 4. 重建 SQLite/FTS 派生索引和向量派生索引；默认配置优先使用 DashScope `text-embedding-v4`，缺少 `DASHSCOPE_API_KEY` 时退回 `local-token-v1`。
 5. `search_kb` 使用混合检索链路：本地同义词 query expansion、SQLite/FTS、SQLite 表内 CJK 兜底、向量召回、metadata filter、RRF 融合、轻量 rerank、Markdown 降级；metadata filter 在候选截断前执行，dense vector 查询失败时不会拖垮主检索链路。
 6. 通过 CLI 或 MCP payload 执行 `search_kb`、`read_card`、`latest_daily`、`find_related_projects`、resources list 和权限查询；manifest 中的 resource URI 可被真实 MCP client 直接读取。
-7. 生成主题日报和 `sources-YYYY-MM-DD.json`，写入 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-8. 将日报来源升级为候选知识卡片，默认保留 `status: candidate`，CLI 和 MCP 写入工具都必须显式确认。
-9. 验证知识卡片 schema：`schema_version`、`status`、`source_type`、`source_url/source`、`updated_at`、`confidence`、`freshness`、`applies_to`。
-10. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
-11. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
-12. 支持每日邮件摘要 dry-run/真实发送，SMTP 密码只从环境变量读取。
-13. 支持每日维护脚本串联采集、邮件、索引、卡片校验、评估、安全扫描和 ops run record。
+7. `configs/default.yaml` 支持 `collectors.collection_topics`，每日维护默认按 AI 应用开发多主题轮转采集，而不是只跑 `agent rag`。
+8. 生成主题日报和 `sources-YYYY-MM-DD.json`，写入 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
+9. 将日报来源升级为候选知识卡片，默认保留 `status: candidate`，CLI 和 MCP 写入工具都必须显式确认。
+10. 验证知识卡片 schema：`schema_version`、`status`、`source_type`、`source_url/source`、`updated_at`、`confidence`、`freshness`、`applies_to`。
+11. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
+12. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
+13. 支持每日邮件摘要 dry-run/真实发送，SMTP 密码只从环境变量读取。
+14. 支持每日维护脚本串联多主题采集、候选卡片沉淀、单封总览邮件、索引、卡片校验、评估、安全扫描和 ops run record。
 
 ## 常用命令
 
@@ -134,7 +151,6 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 .\scripts\daily-maintenance.ps1 `
   -Config configs/default.yaml `
   -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
-  -Topic "agent rag" `
   -Date "2026-04-30"
 ```
 
@@ -143,14 +159,14 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 2026-04-30 已继续推进最终运行闭环并重新验证：
 
 - 源码编译：`compiled 32 files`
-- 全量测试：`Ran 79 tests ... OK`
+- 全量测试：`Ran 82 tests ... OK`
 - 真实 AI-KB 索引重建：`document_count: 59`，向量索引使用 `embedding_provider: dashscope`
 - `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: hybrid_rerank`、`retrieval_channels: sqlite_fts, vector`、`index_status: fresh`
 - MCP stdio resources：manifest 中 `kb://card/README.md` 可读，嵌套路径使用 `kb://card/cards%2Fresource.md` 编码后可读。
 - MCP stdio search：`search_kb_tool` 支持 `tags/source_types/min_confidence` 等 metadata filter 参数。
 - `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，支持配置 `official_rss`，单源失败会记录到 `failed_sources`。
 - 真实 `daily build`：`item_count: 30`，sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-- 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取；邮件正文会直接调用 Qwen / DashScope Chat 生成中文技术摘要，失败时退回规则摘要。
+- 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取；邮件正文会直接调用 Qwen / DashScope Chat 生成中文技术摘要，失败时退回规则摘要。多主题每日维护只发一封 `AI 应用开发` 总览邮件，避免每个主题单独发信。
 - 自动沉淀：每日维护脚本会在采集后执行 `promote daily-to-cards --confirmed`，把来源自动写入 `D:\Develop\Knowledge\AI-KB\cards\agent-rag\`，默认状态 `candidate`。
 - 每日维护脚本：`scripts/daily-maintenance.ps1` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
 - Windows 计划任务：`AI-KB-Daily-Maintenance` 已创建，状态 `Ready`，每天北京时间 10:00 运行。
@@ -171,7 +187,9 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 ```text
 D:\Develop\Knowledge\AI-KB\daily\agent-rag\2026-04-30.md
 D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json
-D:\Develop\Knowledge\AI-KB\cards\agent-rag\
+D:\Develop\Knowledge\AI-KB\daily\<topic-slug>\
+D:\Develop\Knowledge\AI-KB\daily\ai-app-development\
+D:\Develop\Knowledge\AI-KB\cards\<topic-slug>\
 D:\Develop\Knowledge\AI-KB\index\
 D:\Develop\Knowledge\AI-KB\ops\runs\
 ```

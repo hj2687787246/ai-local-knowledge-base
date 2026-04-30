@@ -4,7 +4,8 @@
 param(
     [string]$Config = "configs/default.yaml",
     [string]$KnowledgeRoot = "D:\Develop\Knowledge\AI-KB",
-    [string]$Topic = "agent rag",
+    [string]$Topic = "",
+    [string[]]$Topics = @(),
     [string]$Date = (Get-Date -Format "yyyy-MM-dd"),
     [string]$Python = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe",
     [switch]$EmailDryRun,
@@ -41,6 +42,78 @@ function Import-EnvFromScopes {
 
 Import-EnvFromScopes -Names @("AI_KB_SMTP_PASSWORD", "DASHSCOPE_API_KEY")
 
+function Get-DefaultCollectionTopics {
+    return @(
+        "ai application architecture",
+        "llm api structured output streaming",
+        "rag evaluation hybrid retrieval rerank",
+        "agent tool calling workflow memory",
+        "mcp server resources tools",
+        "langchain langgraph production",
+        "ai app observability evaluation langsmith",
+        "ai app deployment cost latency",
+        "prompt injection ai security",
+        "ai chat frontend sse websocket"
+    )
+}
+
+function Get-CollectionTopicsFromConfig {
+    param(
+        [string]$ConfigPath
+    )
+
+    if (-not (Test-Path -LiteralPath $ConfigPath)) {
+        return @()
+    }
+
+    $configLines = Get-Content -LiteralPath $ConfigPath -Encoding UTF8
+    for ($index = 0; $index -lt $configLines.Count; $index++) {
+        $line = $configLines[$index]
+        if ($line -notmatch '^\s*collection_topics\s*:\s*(.*)$') {
+            continue
+        }
+
+        $inlineValue = $Matches[1].Trim()
+        if (-not [string]::IsNullOrWhiteSpace($inlineValue)) {
+            return @(
+                $inlineValue.Split(",") |
+                    ForEach-Object { $_.Trim().Trim('"').Trim("'") } |
+                    Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            )
+        }
+
+        $items = @()
+        for ($nestedIndex = $index + 1; $nestedIndex -lt $configLines.Count; $nestedIndex++) {
+            $nestedLine = $configLines[$nestedIndex]
+            if ($nestedLine -match '^\S') {
+                break
+            }
+            if ($nestedLine -match '^\s*-\s*(.+)$') {
+                $items += $Matches[1].Trim().Trim('"').Trim("'")
+            }
+        }
+        return @($items | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+
+    return @()
+}
+
+function Resolve-CollectionTopics {
+    if ($Topics.Count -gt 0) {
+        return @($Topics | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Topic)) {
+        return @($Topic)
+    }
+
+    $configuredTopics = Get-CollectionTopicsFromConfig -ConfigPath $Config
+    if ($configuredTopics.Count -gt 0) {
+        return @($configuredTopics)
+    }
+
+    return Get-DefaultCollectionTopics
+}
+
 if ([string]::IsNullOrWhiteSpace($ReportPath)) {
     $ReportPath = Join-Path $KnowledgeRoot "eval\reports\latest.json"
 }
@@ -54,6 +127,8 @@ $failedSources = @()
 $email = @{}
 $index = @{}
 $promotion = @{}
+$topicRuns = @()
+$ActiveTopics = @(Resolve-CollectionTopics)
 $cards = @{}
 $eval = @{}
 $controlChar = @{}
@@ -93,43 +168,127 @@ function Invoke-AiKbJsonCommand {
     return $payload
 }
 
-try {
-    $daily = Invoke-AiKbJsonCommand -Name "daily build" -Arguments @(
-        "-m", "ai_local_knowledge_base.cli",
-        "daily", "build",
-        "--config", $Config,
-        "--knowledge-root", $KnowledgeRoot,
-        "--topic", $Topic,
-        "--date", $Date
+function Write-DigestSourcesJson {
+    param(
+        [string]$KnowledgeRootPath,
+        [string]$DateValue,
+        [object[]]$Items,
+        [object[]]$FailedSourceItems,
+        [object[]]$TopicRunItems,
+        [object[]]$CardPathItems
     )
-    if ($daily) {
-        $paths.daily_path = $daily.daily_path
-        $paths.sources_path = $daily.sources_path
-        $failedSources = @($daily.failed_sources)
-    }
 
-    $promotion = Invoke-AiKbJsonCommand -Name "promote daily-to-cards" -Arguments @(
-        "-m", "ai_local_knowledge_base.cli",
-        "promote", "daily-to-cards",
-        "--knowledge-root", $KnowledgeRoot,
-        "--sources-path", $paths.sources_path,
-        "--topic", $Topic,
-        "--confirmed"
-    )
-    if ($promotion -and $promotion.cards) {
-        $paths.card_paths = @($promotion.cards)
+    $digestDir = Join-Path $KnowledgeRootPath "daily\ai-app-development"
+    New-Item -ItemType Directory -Force -Path $digestDir | Out-Null
+    $sourcesPath = Join-Path $digestDir "sources-$DateValue.json"
+    $dailyPath = Join-Path $digestDir "$DateValue.md"
+
+    $payload = @{
+        topic = "AI 应用开发"
+        date = $DateValue
+        items = @($Items)
+        failed_sources = @($FailedSourceItems)
+        topic_runs = @($TopicRunItems)
+        card_paths = @($CardPathItems)
     }
+    $payload | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $sourcesPath -Encoding UTF8
+
+    $lines = @(
+        "# AI 应用开发技术日报总览 $DateValue",
+        "",
+        "## 覆盖主题",
+        ""
+    )
+    foreach ($run in $TopicRunItems) {
+        $lines += "- $($run.topic)：$($run.paths.sources_path)"
+    }
+    $lines += @(
+        "",
+        "## 说明",
+        "",
+        "- 本文件是多主题邮件摘要入口，具体主题日报和候选卡片见各 topic 目录。",
+        "- 自动沉淀的卡片状态为 candidate，不等同于已审核长期知识。"
+    )
+    $lines | Set-Content -LiteralPath $dailyPath -Encoding UTF8
+
+    return @{
+        sources_path = $sourcesPath
+        daily_path = $dailyPath
+    }
+}
+
+try {
+    $allItems = @()
+    $allCardPaths = @()
+    foreach ($CurrentTopic in $ActiveTopics) {
+        $topicPaths = @{}
+        $daily = Invoke-AiKbJsonCommand -Name "daily build: $CurrentTopic" -Arguments @(
+            "-m", "ai_local_knowledge_base.cli",
+            "daily", "build",
+            "--config", $Config,
+            "--knowledge-root", $KnowledgeRoot,
+            "--topic", $CurrentTopic,
+            "--date", $Date
+        )
+        if ($daily) {
+            $topicPaths.daily_path = $daily.daily_path
+            $topicPaths.sources_path = $daily.sources_path
+            $failedSources += @($daily.failed_sources)
+            $sourcePayload = Get-Content -LiteralPath $topicPaths.sources_path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 100
+            foreach ($item in @($sourcePayload.items)) {
+                $item | Add-Member -NotePropertyName topic -NotePropertyValue $CurrentTopic -Force
+                $allItems += $item
+            }
+        }
+
+        $topicPromotion = Invoke-AiKbJsonCommand -Name "promote daily-to-cards: $CurrentTopic" -Arguments @(
+            "-m", "ai_local_knowledge_base.cli",
+            "promote", "daily-to-cards",
+            "--knowledge-root", $KnowledgeRoot,
+            "--sources-path", $topicPaths.sources_path,
+            "--topic", $CurrentTopic,
+            "--confirmed"
+        )
+        if ($topicPromotion -and $topicPromotion.cards) {
+            $topicPaths.card_paths = @($topicPromotion.cards)
+            $allCardPaths += @($topicPromotion.cards)
+        }
+
+        $topicRuns += @{
+            topic = $CurrentTopic
+            paths = $topicPaths
+            promotion = $topicPromotion
+            failed_sources = @($daily.failed_sources)
+        }
+    }
+    $paths.topic_runs = $topicRuns
+    $digest = Write-DigestSourcesJson `
+        -KnowledgeRootPath $KnowledgeRoot `
+        -DateValue $Date `
+        -Items $allItems `
+        -FailedSourceItems $failedSources `
+        -TopicRunItems $topicRuns `
+        -CardPathItems $allCardPaths
+    $paths.digest_sources_path = $digest.sources_path
+    $paths.digest_daily_path = $digest.daily_path
 
     $notifyArgs = @(
         "-m", "ai_local_knowledge_base.cli",
         "notify", "daily-email",
         "--config", $Config,
-        "--sources-path", $paths.sources_path
+        "--sources-path", $digest.sources_path
     )
     if ($EmailDryRun) {
         $notifyArgs += "--dry-run"
     }
     $email = Invoke-AiKbJsonCommand -Name "notify daily-email" -Arguments $notifyArgs -ContinueOnFailure
+
+    if ($topicRuns.Count -eq 1) {
+        $paths.daily_path = $topicRuns[0].paths.daily_path
+        $paths.sources_path = $topicRuns[0].paths.sources_path
+        $paths.card_paths = $topicRuns[0].paths.card_paths
+        $promotion = $topicRuns[0].promotion
+    }
 
     $index = Invoke-AiKbJsonCommand -Name "index rebuild" -Arguments @(
         "-m", "ai_local_knowledge_base.cli",
@@ -174,7 +333,9 @@ finally {
     $payloadPath = Join-Path ([System.IO.Path]::GetTempPath()) "ai-kb-run-record-$Date.json"
     $recordPayload = @{
         status = $status
-        topic = $Topic
+        topic = ($ActiveTopics -join ", ")
+        topics = $ActiveTopics
+        topic_runs = $topicRuns
         started_at = $startedAt
         finished_at = $finishedAt
         steps = $steps

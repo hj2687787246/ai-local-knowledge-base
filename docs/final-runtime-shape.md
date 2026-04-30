@@ -34,6 +34,50 @@ Codex / 指挥官 / 其他 AI 编码助手
 
 成熟项目的判断标准不是“文档写了这个目标”，而是每天能自动跑、失败能看见、结果能复用、质量能评估、敏感信息不会泄露。
 
+## 1.1 知识范围升级
+
+最终知识库的定位是 **AI 应用开发工程知识库**，不是 `agent rag` 单主题资料库。`agent-rag` 只是历史第一批目录。
+
+默认收录范围：
+
+1. LLM API：OpenAI、Qwen、Anthropic、Gemini、模型适配、fallback、限流、重试。
+2. LLM 应用能力：流式输出、SSE、WebSocket、结构化输出、Function Calling、Tool Calling。
+3. RAG：切块、索引、混合检索、RRF、rerank、引用、幻觉控制、评估。
+4. Agent：ReAct、工作流 Agent、工具权限、Memory、多步骤任务、多智能体协作。
+5. MCP：tools/resources、权限边界、stdio/HTTP、Codex 接入。
+6. 架构选型：LangChain、LangGraph、LlamaIndex、Dify、Haystack、FastAPI AI 服务分层。
+7. 工程化：日志、Tracing、LangSmith、离线评估、回放、成本、延迟、并发、部署。
+8. 安全：提示注入、敏感信息、工具越权、外部资料可信度。
+9. 前端体验：聊天 UI、引用展示、长任务反馈、SSE/WebSocket 状态。
+10. 项目经验：本地项目踩坑、架构决策、面试表达和可复用代码模式。
+
+建议知识资产目录按工程域展开：
+
+```text
+cards/
+  llm-api/
+  rag/
+  agent/
+  mcp/
+  orchestration/
+  frameworks/
+  evaluation-observability/
+  deployment-ops/
+  security/
+  frontend-ai-ux/
+  project-patterns/
+  interview-job/
+
+daily/
+  ai-application-architecture/
+  llm-api-structured-output-streaming/
+  rag-evaluation-hybrid-retrieval-rerank/
+  agent-tool-calling-workflow-memory/
+  mcp-server-resources-tools/
+```
+
+旧 `cards/agent-rag/` 不必立即搬迁，但新增采集和新增卡片不应继续全部堆到这个目录。
+
 ## 2. 三个目录边界
 
 ```text
@@ -59,13 +103,14 @@ D:\Develop\Knowledge\AI-KB
 4. metadata filter 已在候选截断前执行。
 5. MCP tools/resources 可用，`kb://manifest` 中的 `kb://card/...` URI 可读。
 6. CLI `daily build --config` 已进入统一 collectors pipeline。
-7. 日报和 `sources-YYYY-MM-DD.json` 可生成。
-8. sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-9. 邮件摘要 CLI 支持 dry-run，SMTP 密码只从环境变量读取。
-10. `scripts/daily-maintenance.ps1` 可串联每日维护闭环并写入 ops run record。
-11. 候选卡片升级需要显式确认。
-12. 评估集覆盖 Top-K、MRR、来源完整、敏感泄露、过期知识和答案点覆盖。
-13. DashScope embedding 默认使用 `text-embedding-v4`，Key 只从 `DASHSCOPE_API_KEY` 环境变量读取。
+7. `configs/default.yaml` 支持 `collectors.collection_topics`，默认按 AI 应用开发多主题轮转采集。
+8. 日报和 `sources-YYYY-MM-DD.json` 可生成。
+9. sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
+10. 邮件摘要 CLI 支持 dry-run，SMTP 密码只从环境变量读取。
+11. `scripts/daily-maintenance.ps1` 默认读取 `collection_topics`，逐主题执行采集和候选卡片沉淀，随后生成单封 `AI 应用开发` 总览邮件，再统一重建索引、评估并写入 ops run record。
+12. 候选卡片升级需要显式确认。
+13. 评估集覆盖 Top-K、MRR、来源完整、敏感泄露、过期知识和答案点覆盖。
+14. DashScope embedding 默认使用 `text-embedding-v4`，Key 只从 `DASHSCOPE_API_KEY` 环境变量读取。
 
 ## 4. 真实运行闭环部件
 
@@ -86,6 +131,7 @@ D:\Develop\Knowledge\AI-KB
 3. 邮件摘要
    - 每日采集完成后发到用户邮箱。
    - 邮件必须直接用 Qwen / DashScope Chat 生成中文技术摘要，再突出技术点、创新点、可借鉴实现、风险点和已自动沉淀的候选卡片。
+   - 多主题维护时只发一封 `AI 应用开发` 总览邮件，不按主题拆成多封邮件。
    - 邮箱密码只从环境变量读取，不进入仓库。
    - dry-run 默认只生成预览，不要求真实 SMTP 密码。
 
@@ -113,7 +159,7 @@ $today = Get-Date -Format "yyyy-MM-dd"
 & $py -m ai_local_knowledge_base.cli daily build `
   --config configs/default.yaml `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
-  --topic "agent rag" `
+  --topic "ai application architecture" `
   --date $today
 ```
 
@@ -125,6 +171,15 @@ sources_path
 item_count
 failed_sources
 ```
+
+每日维护默认不再只跑 `agent rag`，而是读取配置中的多主题列表：
+
+```yaml
+collectors:
+  collection_topics: ai application architecture,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+```
+
+`scripts/daily-maintenance.ps1` 不传 `-Topic` 时按这批主题运行；临时只跑一个主题时再显式传 `-Topic "agent rag"`。脚本会为每个主题生成独立日报和候选卡片，但邮件阶段会合并为 `daily/ai-app-development/sources-<date>.json`，只发送一封总览邮件。
 
 ### 5.2 热度排序
 
@@ -182,7 +237,13 @@ D:\Develop\Knowledge\AI-KB\daily\<topic>\sources-<YYYY-MM-DD>.json
 邮件标题：
 
 ```text
-[AI-KB] agent rag 技术日报 2026-04-30
+[AI-KB] <topic> 技术日报 2026-04-30
+```
+
+多主题每日维护使用：
+
+```text
+[AI-KB] AI 应用开发 技术日报 2026-04-30
 ```
 
 邮件正文标准结构：
@@ -216,6 +277,7 @@ D:\Develop\Knowledge\AI-KB\daily\<topic>\sources-<YYYY-MM-DD>.json
 2. 支持 dry-run，只生成邮件预览不发送。
 3. 发送失败必须记录，但不能破坏已经生成的日报和 sources JSON。
 4. 邮件内容必须带来源 URL，不能只给模型总结。
+5. 多主题维护只能发一封总览邮件，避免邮件过载。
 
 建议配置形态：
 
@@ -246,8 +308,8 @@ notifications:
 ```powershell
 & $py -m ai_local_knowledge_base.cli promote daily-to-cards `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
-  --topic "agent rag" `
-  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-$today.json" `
+  --topic "<topic>" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\<topic-slug>\sources-$today.json" `
   --confirmed
 ```
 
@@ -408,15 +470,28 @@ scripts/send-daily-email.ps1
 `daily-maintenance.ps1` 标准顺序：
 
 ```text
-1. daily build
-2. promote daily-to-cards --confirmed
-3. send daily email summary
-4. index rebuild
-5. cards validate
-6. eval run --top-k 5
-7. scan_control_chars
-8. write ops run record
+1. 按 collection_topics 循环 daily build。
+2. 每个主题执行 promote daily-to-cards --confirmed。
+3. 汇总所有主题 sources JSON，写入 `daily/ai-app-development/sources-<date>.json`。
+4. 发送一封 `AI 应用开发` daily email summary。
+5. 全部主题结束后统一 index rebuild。
+6. cards validate。
+7. eval run --top-k 5。
+8. scan_control_chars。
+9. write ops run record，并记录 topics 和 topic_runs。
 ```
+
+## 8.1 额外治理问题
+
+范围升级后，还要防止知识库从“小而窄”变成“大而乱”：
+
+1. 主题漂移：采集主题必须有固定分类，不允许所有内容都落到 `agent-rag`。
+2. 噪声膨胀：自动沉淀只能写 `status: candidate`，低热度和低可信资料不能自动升为 `approved`。
+3. 重复资料：同一 URL、同一 GitHub repo、同一论文需要跨主题去重。
+4. 中文检索桥接：中文问题要通过 query expansion 映射到英文工程术语，例如“流式输出 -> SSE / streaming response”，“可观测性 -> tracing / observability”。
+5. 高变化 API：Qwen、OpenAI、LangChain、LangGraph、MCP 等资料必须带 freshness，编码前二次确认官方最新文档。
+6. 评估覆盖：评估集不能只测 RAG/Agent，要覆盖模型接入、SSE、结构化输出、部署、成本、安全、前端体验。
+7. 邮件过载：多主题后邮件必须合并成一封总览摘要，不能每个主题发一封，也不能把所有来源原样堆给用户。
 
 ## 9. Windows 计划任务
 

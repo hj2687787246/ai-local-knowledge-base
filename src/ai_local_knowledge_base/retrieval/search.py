@@ -25,11 +25,40 @@ TOKEN_RE = re.compile(r"[a-zA-Z0-9_\-]+|[\u4e00-\u9fff]+")
 RRF_K = 60
 RRF_SCORE_SCALE = 100.0
 RAW_SCORE_BONUS_WEIGHT = 0.25
+INDEX_CANDIDATE_POOL_MIN = 160
+INDEX_CANDIDATE_POOL_MULTIPLIER = 4
 CONFIDENCE_ORDER = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
 CONFIDENCE_WEIGHT = {"unknown": 0.0, "low": 0.05, "medium": 0.15, "high": 0.3}
-STATUS_WEIGHT = {"candidate": 0.02, "draft": 0.0, "unknown": 0.0, "approved": 0.2}
+STATUS_WEIGHT = {"candidate": -0.2, "draft": 0.0, "unknown": 0.0, "approved": 0.2}
 SOURCE_TYPE_WEIGHT = {"official": 0.25, "project": 0.2, "decision": 0.18, "github": 0.1, "paper": 0.08, "hn": 0.02}
 FRESHNESS_WEIGHT = {"current": 0.15, "stable": 0.12, "check-before-implementation": 0.05, "unknown": 0.0, "stale": -0.5}
+GOVERNANCE_ROOT_DOCS = {"ai-local-knowledge-base-final-plan.md", "README.md"}
+GOVERNANCE_INTENT_TOKENS = {
+    "架构",
+    "路线",
+    "方案",
+    "最终",
+    "形态",
+    "验收",
+    "门禁",
+    "评估",
+    "指标",
+    "质量",
+    "边界",
+    "规则",
+    "原则",
+    "目录",
+    "分别",
+    "覆盖",
+    "不能",
+    "不应",
+    "默认",
+    "来源",
+    "复用",
+    "确认",
+    "安全",
+    "敏感",
+}
 QUERY_EXPANSIONS = {
     "知识库": (
         "rag",
@@ -104,6 +133,76 @@ QUERY_EXPANSIONS = {
         "agent",
         "function calling",
         "react",
+    ),
+    "大模型": (
+        "llm",
+        "large language model",
+        "model provider",
+        "模型适配",
+        "结构化输出",
+        "流式输出",
+    ),
+    "模型适配": (
+        "llm api",
+        "model adapter",
+        "fallback",
+        "openai compatible",
+        "qwen",
+        "dashscope",
+    ),
+    "流式输出": (
+        "streaming",
+        "streaming response",
+        "token streaming",
+        "sse",
+        "server-sent events",
+    ),
+    "结构化输出": (
+        "structured output",
+        "json schema",
+        "function calling",
+        "tool calling",
+    ),
+    "评估": (
+        "evaluation",
+        "eval",
+        "benchmark",
+        "langsmith",
+        "answer quality",
+    ),
+    "可观测性": (
+        "observability",
+        "tracing",
+        "trace",
+        "langsmith",
+        "logging",
+    ),
+    "部署": (
+        "deployment",
+        "docker",
+        "production",
+        "ops",
+        "monitoring",
+    ),
+    "成本": (
+        "cost",
+        "latency",
+        "rate limit",
+        "retry",
+        "token budget",
+    ),
+    "提示注入": (
+        "prompt injection",
+        "security",
+        "safety",
+        "untrusted content",
+    ),
+    "前端聊天": (
+        "chat ui",
+        "sse",
+        "websocket",
+        "streaming response",
+        "reference display",
     ),
 }
 
@@ -202,10 +301,11 @@ def search_kb(
     if sqlite_path.is_file() and index_status == "fresh":
         from ai_local_knowledge_base.storage.sqlite_index import search_sqlite_index
 
+        candidate_pool_size = _candidate_pool_size(top_k)
         sqlite_rows = search_sqlite_index(
             sqlite_path,
             expanded_query,
-            top_k=max(top_k * 4, top_k),
+            top_k=candidate_pool_size,
             filters=active_filters,
         )
         sqlite_results = [
@@ -243,7 +343,7 @@ def search_kb(
                 vector_results = search_vector_index(
                     vector_path,
                     expanded_query,
-                    top_k=max(top_k * 4, top_k),
+                    top_k=candidate_pool_size,
                     filters=active_filters,
                 )
             except (EmbeddingBackendError, OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
@@ -329,6 +429,12 @@ def _channel_score(rank: int, raw_score: float) -> float:
     """融合单路 rank 和原始相关性，避免 RRF 抹平同一通道内的强弱差异。"""
 
     return _rrf_score(rank) + RAW_SCORE_BONUS_WEIGHT * math.log1p(max(raw_score, 0.0))
+
+
+def _candidate_pool_size(top_k: int) -> int:
+    """给最终 rerank 预留稳定候选池，避免候选卡片在底层通道过早截断治理文档。"""
+
+    return max(top_k * INDEX_CANDIDATE_POOL_MULTIPLIER, top_k, INDEX_CANDIDATE_POOL_MIN)
 
 
 def _result_from_markdown(
@@ -453,9 +559,25 @@ def _path_intent_bonus(relative_path: str, tokens: tuple[str, ...]) -> float:
     bonus = 0.0
     if lowered_path.startswith("daily/") and token_set.intersection({"日报", "sources", "json", "failed_sources", "失败"}):
         bonus += 2.0
+        bonus += _daily_topic_bonus(lowered_path, token_set)
     if lowered_path.startswith("templates/") and token_set.intersection({"模板", "template", "知识卡片", "卡片", "编码前"}):
         bonus += 2.0
+    if token_set.intersection(GOVERNANCE_INTENT_TOKENS):
+        if lowered_path in GOVERNANCE_ROOT_DOCS or lowered_path.startswith("docs/"):
+            bonus += 0.9
+        elif lowered_path.startswith("decisions/"):
+            bonus += 0.7
     return bonus
+
+
+def _daily_topic_bonus(lowered_path: str, token_set: set[str]) -> float:
+    """日报目录本身带 topic slug，查询提到具体主题时要优先对应 topic 的日报。"""
+
+    path_parts = lowered_path.split("/")
+    if len(path_parts) < 2:
+        return 0.0
+    topic_terms = {term for term in re.split(r"[-_]+", path_parts[1]) if term}
+    return min(len(topic_terms.intersection(token_set)) * 1.0, 2.0)
 
 
 def _sort_results(results: Sequence[SearchResult]) -> list[SearchResult]:

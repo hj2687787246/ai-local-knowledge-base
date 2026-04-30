@@ -61,6 +61,7 @@ class CollectorConfig:
 
     :param enabled_sources: 启用来源。
     :param official_rss: 官方文档 RSS/Atom 地址列表。
+    :param collection_topics: 每日维护默认轮转采集主题。
     :param default_limit: 单来源默认条数上限。
     :param timeout_seconds: HTTP 超时秒数。
     :param rate_limit_seconds: 来源之间等待秒数。
@@ -69,6 +70,7 @@ class CollectorConfig:
 
     enabled_sources: tuple[str, ...]
     official_rss: tuple[str, ...]
+    collection_topics: tuple[str, ...]
     default_limit: int
     timeout_seconds: int
     rate_limit_seconds: float
@@ -180,6 +182,7 @@ def load_config(config_path: Path | str) -> AppConfig:
         collectors=CollectorConfig(
             enabled_sources=_parse_csv_tuple(collectors.get("enabled_sources", "github,arxiv,hn")),
             official_rss=_parse_csv_tuple(collectors.get("official_rss", "")),
+            collection_topics=_parse_csv_tuple(collectors.get("collection_topics", "agent rag")),
             default_limit=int(collectors.get("default_limit", 10)),
             timeout_seconds=int(collectors.get("timeout_seconds", 20)),
             rate_limit_seconds=float(collectors.get("rate_limit_seconds", 0)),

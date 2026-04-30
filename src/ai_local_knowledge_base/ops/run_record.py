@@ -29,6 +29,8 @@ def write_run_record(knowledge_root: Path | str, *, date: str, payload: dict[str
         "recorded_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         "status": payload.get("status", "unknown"),
         "topic": payload.get("topic", ""),
+        "topics": payload.get("topics", []),
+        "topic_runs": payload.get("topic_runs", []),
         "steps": payload.get("steps", []),
         "paths": payload.get("paths", {}),
         "failed_sources": payload.get("failed_sources", []),
