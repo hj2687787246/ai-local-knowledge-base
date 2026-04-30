@@ -330,7 +330,7 @@ D:\Develop\Knowledge\AI-KB\ops\runs\<date>.json
 schtasks /Create `
   /TN "AI-KB-Daily-Maintenance" `
   /SC DAILY `
-  /ST 23:30 `
+  /ST 10:00 `
   /TR "pwsh -ExecutionPolicy Bypass -File D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1"
 ```
 

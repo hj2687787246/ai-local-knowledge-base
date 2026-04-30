@@ -153,7 +153,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 - 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取；邮件正文会直接调用 Qwen / DashScope Chat 生成中文技术摘要，失败时退回规则摘要。
 - 自动沉淀：每日维护脚本会在采集后执行 `promote daily-to-cards --confirmed`，把来源自动写入 `D:\Develop\Knowledge\AI-KB\cards\agent-rag\`，默认状态 `candidate`。
 - 每日维护脚本：`scripts/daily-maintenance.ps1` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
-- Windows 计划任务：`AI-KB-Daily-Maintenance` 已创建，状态 `Ready`，每天 23:30 运行。
+- Windows 计划任务：`AI-KB-Daily-Maintenance` 已创建，状态 `Ready`，每天北京时间 10:00 运行。
 - `enabled_sources: official` 会展开为配置的 `official_rss`，避免裸 `official` 造成无 collector 失败。
 - `promote daily-to-cards`：无 `--confirmed` 返回 `status=blocked` 且不写文件，有 `--confirmed` 才写候选卡片。
 - 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
