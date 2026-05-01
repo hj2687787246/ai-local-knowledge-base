@@ -26,6 +26,9 @@ D:\Develop\Knowledge\AI-KB
 凡是会影响 AI 应用开发的选型、实现、调试、上线和复盘的资料，都属于可沉淀范围：
 
 - LLM API 接入、模型适配、流式输出、SSE、结构化输出、Function Calling / Tool Calling。
+- Prompt Engineering：提示词结构、few-shot 正反例、structured output、prompt registry、提示词评估和反模式。
+- Context Engineering：短期记忆、长期记忆、RAG context packing、工具结果注入、历史摘要、token budget 和上下文污染治理。
+- AI Agent 驾驭工程：AI 编码助手协作、任务拆分、验证门禁、状态写回、复用来源说明和多窗口交接。
 - RAG、Agent、MCP、工作流编排、Memory、多智能体、权限边界。
 - LangChain、LangGraph、LlamaIndex、Dify、Haystack、FastAPI AI 服务等框架选型。
 - 评估、LangSmith / tracing、日志、回放、成本、延迟、限流、重试和部署运维。

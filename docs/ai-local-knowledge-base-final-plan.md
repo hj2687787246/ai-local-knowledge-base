@@ -281,7 +281,7 @@ Windows 任务计划程序或 Docker 定时器每天执行：
 
 ```yaml
 collectors:
-  collection_topics: ai application architecture,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
 ```
 
 ### 5.3 从日报沉淀知识卡片

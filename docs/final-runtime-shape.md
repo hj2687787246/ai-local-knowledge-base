@@ -42,14 +42,17 @@ Codex / 指挥官 / 其他 AI 编码助手
 
 1. LLM API：OpenAI、Qwen、Anthropic、Gemini、模型适配、fallback、限流、重试。
 2. LLM 应用能力：流式输出、SSE、WebSocket、结构化输出、Function Calling、Tool Calling。
-3. RAG：切块、索引、混合检索、RRF、rerank、引用、幻觉控制、评估。
-4. Agent：ReAct、工作流 Agent、工具权限、Memory、多步骤任务、多智能体协作。
-5. MCP：tools/resources、权限边界、stdio/HTTP、Codex 接入。
-6. 架构选型：LangChain、LangGraph、LlamaIndex、Dify、Haystack、FastAPI AI 服务分层。
-7. 工程化：日志、Tracing、LangSmith、离线评估、回放、成本、延迟、并发、部署。
-8. 安全：提示注入、敏感信息、工具越权、外部资料可信度。
-9. 前端体验：聊天 UI、引用展示、长任务反馈、SSE/WebSocket 状态。
-10. 项目经验：本地项目踩坑、架构决策、面试表达和可复用代码模式。
+3. Prompt Engineering：提示词结构、few-shot 正反例、structured output、prompt registry、提示词评估和反模式。
+4. Context Engineering：短期记忆、长期记忆、RAG context packing、工具结果注入、历史摘要、token budget 和上下文污染治理。
+5. AI Agent 驾驭工程：AI 编码助手协作、任务拆分、验证门禁、状态写回、复用来源说明和多窗口交接。
+6. RAG：切块、索引、混合检索、RRF、rerank、引用、幻觉控制、评估。
+7. Agent：ReAct、工作流 Agent、工具权限、Memory、多步骤任务、多智能体协作。
+8. MCP：tools/resources、权限边界、stdio/HTTP、Codex 接入。
+9. 架构选型：LangChain、LangGraph、LlamaIndex、Dify、Haystack、FastAPI AI 服务分层。
+10. 工程化：日志、Tracing、LangSmith、离线评估、回放、成本、延迟、并发、部署。
+11. 安全：提示注入、敏感信息、工具越权、外部资料可信度。
+12. 前端体验：聊天 UI、引用展示、长任务反馈、SSE/WebSocket 状态。
+13. 项目经验：本地项目踩坑、架构决策、面试表达和可复用代码模式。
 
 建议知识资产目录按工程域展开：
 
@@ -176,7 +179,7 @@ failed_sources
 
 ```yaml
 collectors:
-  collection_topics: ai application architecture,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
 ```
 
 `scripts/daily-maintenance.ps1` 不传 `-Topic` 时按这批主题运行；临时只跑一个主题时再显式传 `-Topic "agent rag"`。脚本会为每个主题生成独立日报和候选卡片，但邮件阶段会合并为 `daily/ai-app-development/sources-<date>.json`，只发送一封总览邮件。

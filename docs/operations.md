@@ -118,14 +118,14 @@ safety_flags
 collectors:
   enabled_sources: github,arxiv,hn
   official_rss:
-  collection_topics: ai application architecture,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
   default_limit: 10
   timeout_seconds: 20
   rate_limit_seconds: 0
   continue_on_failure: true
 ```
 
-`collection_topics` 是每日维护默认轮转主题。它把知识库范围从 `agent rag` 扩到 AI 应用开发工程域，包括模型接入、流式输出、结构化输出、RAG、Agent、MCP、评估、可观测性、部署、成本、安全和前端体验。
+`collection_topics` 是每日维护默认轮转主题。它把知识库范围从 `agent rag` 扩到 AI 应用开发工程域，包括模型接入、提示词工程、上下文工程、AI Agent 驾驭工程、流式输出、结构化输出、RAG、Agent、MCP、评估、可观测性、部署、成本、安全和前端体验。
 
 如需加入官方文档 RSS/Atom，在配置中填写逗号分隔列表：
 
