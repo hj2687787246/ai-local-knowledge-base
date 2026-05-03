@@ -37,7 +37,8 @@ Markdown 主知识资产
 7. `README.md`
 8. `docs/workspace-boundary.md`
 9. `docs/ai-local-knowledge-base-final-plan.md`
-10. `configs/default.yaml`
+10. `docs/llm-wiki-knowledge-os.md`
+11. `configs/default.yaml`
 
 如果用户问“当前做什么 / 继续 / 恢复”，只回答：
 
@@ -142,4 +143,3 @@ ruff check .
 - 关键流程必须补行注释，重点解释“为什么这样做”或“这一步防什么坑”。
 - 禁止空话注释，例如“处理主流程”“相关逻辑”“对象”“结果”。
 - 有真实运行流程的模块应补关键日志，至少覆盖入口开始、关键分支、失败、完成。
-

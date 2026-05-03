@@ -32,6 +32,12 @@ CONFIDENCE_WEIGHT = {"unknown": 0.0, "low": 0.05, "medium": 0.15, "high": 0.3}
 STATUS_WEIGHT = {"candidate": -0.2, "draft": 0.0, "unknown": 0.0, "approved": 0.2}
 SOURCE_TYPE_WEIGHT = {"official": 0.25, "project": 0.2, "decision": 0.18, "github": 0.1, "paper": 0.08, "hn": 0.02}
 FRESHNESS_WEIGHT = {"current": 0.15, "stable": 0.12, "check-before-implementation": 0.05, "unknown": 0.0, "stale": -0.5}
+QUERY_TYPE_PAGE_WEIGHTS = {
+    "architecture": {"architecture": 1.2, "decision": 0.8, "comparison": 0.7},
+    "practice": {"practice": 1.0, "pitfall": 0.7, "runbook": 0.5},
+    "research": {"research": 0.9, "source_index": 0.6, "comparison": 0.4},
+    "troubleshooting": {"pitfall": 1.0, "runbook": 0.8, "practice": 0.4},
+}
 GOVERNANCE_ROOT_DOCS = {"ai-local-knowledge-base-final-plan.md", "README.md"}
 GOVERNANCE_INTENT_TOKENS = {
     "架构",
@@ -249,6 +255,7 @@ class SearchResult:
     :param retrieval_channels: 实际参与召回和排序的通道。
     :param safety_flags: 资料安全标记，例如提示注入短语。
     :param index_status: 索引状态，例如 fresh、missing、stale。
+    :param page_type: LLM Wiki 页面类型，普通卡片为 unknown。
     """
 
     relative_path: str
@@ -269,6 +276,7 @@ class SearchResult:
     retrieval_channels: tuple[str, ...]
     safety_flags: tuple[str, ...]
     index_status: str
+    page_type: str = "unknown"
 
 
 def search_kb(
@@ -278,6 +286,7 @@ def search_kb(
     top_k: int = 5,
     exclude_patterns: Sequence[str] | None = None,
     filters: SearchFilters | None = None,
+    query_type: str = "",
 ) -> list[SearchResult]:
     """搜索 Markdown 知识库。
 
@@ -329,8 +338,10 @@ def search_kb(
                     retrieval_channels=(result.matched_by,),
                     safety_flags=result.safety_flags,
                     index_status=index_status,
+                    page_type=result.page_type,
                 ),
                 tokens,
+                query_type=query_type,
             )
             for rank, result in enumerate(sqlite_rows, start=1)
         ]
@@ -360,6 +371,7 @@ def search_kb(
                             matched_by="hybrid_rerank",
                         ),
                         tokens,
+                        query_type=query_type,
                     )
                     continue
                 path = (root / vector_result.relative_path).resolve()
@@ -375,6 +387,7 @@ def search_kb(
                             retrieval_channels=("vector",),
                         ),
                         tokens,
+                        query_type=query_type,
                     )
                     if _matches_filters(result, active_filters):
                         candidates[vector_result.relative_path] = result
@@ -399,7 +412,7 @@ def search_kb(
         score = _score(tokens, " ".join([result.title, " ".join(result.tags), read_card(root, result.relative_path)]).lower())
         if score <= 0:
             continue
-        result = _with_rerank(_replace_score(result, score), tokens)
+        result = _with_rerank(_replace_score(result, score), tokens, query_type=query_type)
         if not _matches_filters(result, active_filters):
             continue
         results.append(result)
@@ -473,6 +486,7 @@ def _result_from_markdown(
         retrieval_channels=retrieval_channels,
         safety_flags=detect_prompt_injection_flags(text),
         index_status=index_status,
+        page_type=_metadata_value(metadata, "page_type", "unknown"),
     )
 
 
@@ -506,6 +520,7 @@ def _add_channel(result: SearchResult, channel: str, score: float, *, matched_by
         retrieval_channels=channels,
         safety_flags=result.safety_flags,
         index_status=result.index_status,
+        page_type=result.page_type,
     )
 
 
@@ -513,8 +528,14 @@ def _replace_score(result: SearchResult, score: float) -> SearchResult:
     return _add_channel(result, result.matched_by, score, matched_by=result.matched_by)
 
 
-def _with_rerank(result: SearchResult, tokens: tuple[str, ...]) -> SearchResult:
-    rerank_score = result.score + _metadata_bonus(result) + _title_bonus(result.title, tokens) + _path_intent_bonus(result.relative_path, tokens)
+def _with_rerank(result: SearchResult, tokens: tuple[str, ...], *, query_type: str = "") -> SearchResult:
+    rerank_score = (
+        result.score
+        + _metadata_bonus(result)
+        + _title_bonus(result.title, tokens)
+        + _path_intent_bonus(result.relative_path, tokens)
+        + _query_type_bonus(result.page_type, query_type)
+    )
     return SearchResult(
         relative_path=result.relative_path,
         title=result.title,
@@ -534,6 +555,7 @@ def _with_rerank(result: SearchResult, tokens: tuple[str, ...]) -> SearchResult:
         retrieval_channels=result.retrieval_channels,
         safety_flags=result.safety_flags,
         index_status=result.index_status,
+        page_type=result.page_type,
     )
 
 
@@ -568,6 +590,14 @@ def _path_intent_bonus(relative_path: str, tokens: tuple[str, ...]) -> float:
         elif lowered_path.startswith("decisions/"):
             bonus += 0.7
     return bonus
+
+
+def _query_type_bonus(page_type: str, query_type: str) -> float:
+    """按查询类型提升对应 Wiki 页面，避免架构问题被候选卡片淹没。"""
+
+    if not query_type:
+        return 0.0
+    return QUERY_TYPE_PAGE_WEIGHTS.get(query_type, {}).get(page_type, 0.0)
 
 
 def _daily_topic_bonus(lowered_path: str, token_set: set[str]) -> float:
@@ -760,6 +790,14 @@ def _index_status(root: Path) -> str:
     manifest_path = _default_manifest_path(root)
     if not sqlite_path.is_file():
         return "missing"
+    try:
+        from ai_local_knowledge_base.storage.sqlite_index import sqlite_index_schema_status
+
+        schema_status = sqlite_index_schema_status(sqlite_path)
+    except (OSError, ValueError):
+        schema_status = "schema_refresh_required"
+    if schema_status != "current":
+        return schema_status
     if not manifest_path.is_file():
         return "unknown"
     try:

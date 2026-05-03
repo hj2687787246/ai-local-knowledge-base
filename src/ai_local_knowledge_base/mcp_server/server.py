@@ -24,6 +24,7 @@ def search_kb_payload(
     top_k: int = 5,
     *,
     filters: SearchFilters | None = None,
+    query_type: str = "",
 ) -> dict[str, Any]:
     """构造 `search_kb` MCP 工具的结构化返回。
 
@@ -33,7 +34,7 @@ def search_kb_payload(
     :return: 结构化检索结果。
     """
 
-    results = search_kb(knowledge_root, query, top_k=top_k, filters=filters)
+    results = search_kb(knowledge_root, query, top_k=top_k, filters=filters, query_type=query_type)
     return {
         "query": query,
         "count": len(results),
@@ -57,6 +58,7 @@ def search_kb_payload(
                 "retrieval_channels": list(result.retrieval_channels),
                 "safety_flags": list(result.safety_flags),
                 "index_status": result.index_status,
+                "page_type": result.page_type,
             }
             for result in results
         ],
@@ -140,7 +142,7 @@ def read_knowledge_resource_payload(knowledge_root: Path | str, uri: str) -> dic
     """读取 `kb://card/` Markdown resource。
 
     :param knowledge_root: Markdown 知识库根目录。
-    :param uri: `kb://card/relative/path.md`，兼容旧的 `kb://relative/path.md`。
+    :param uri: `kb://card/relative/path.md`，也接受 `kb://relative/path.md`。
     :return: resource 内容。
     """
 
@@ -236,6 +238,7 @@ def create_mcp_server(knowledge_root: Path | str | None = None) -> Any:
         freshness: list[str] | None = None,
         min_confidence: str = "",
         path_prefixes: list[str] | None = None,
+        query_type: str = "",
     ) -> dict[str, Any]:
         """Search local Markdown knowledge cards."""
 
@@ -247,7 +250,7 @@ def create_mcp_server(knowledge_root: Path | str | None = None) -> Any:
             min_confidence=min_confidence,
             path_prefixes=tuple(path_prefixes or []),
         )
-        return search_kb_payload(root, query, top_k=top_k, filters=filters)
+        return search_kb_payload(root, query, top_k=top_k, filters=filters, query_type=query_type)
 
     @mcp.tool()
     def read_card_tool(relative_path: str) -> dict[str, str]:

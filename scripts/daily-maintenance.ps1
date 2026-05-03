@@ -130,6 +130,7 @@ $promotion = @{}
 $topicRuns = @()
 $ActiveTopics = @(Resolve-CollectionTopics)
 $cards = @{}
+$freshnessAudit = @{}
 $eval = @{}
 $controlChar = @{}
 
@@ -302,6 +303,12 @@ try {
         "--knowledge-root", $KnowledgeRoot
     )
 
+    $freshnessAudit = Invoke-AiKbJsonCommand -Name "ops freshness-audit" -Arguments @(
+        "-m", "ai_local_knowledge_base.cli",
+        "ops", "freshness-audit",
+        "--config", $Config
+    )
+
     $eval = Invoke-AiKbJsonCommand -Name "eval run" -Arguments @(
         "-m", "ai_local_knowledge_base.cli",
         "eval", "run",
@@ -345,6 +352,7 @@ finally {
         index = $index
         promotion = $promotion
         cards = $cards
+        freshness_audit = $freshnessAudit
         eval = $eval
         control_char = $controlChar
     }

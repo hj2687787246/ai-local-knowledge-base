@@ -93,6 +93,7 @@ def rebuild_vector_index(
                 "confidence": _metadata_value(metadata, "confidence", "unknown"),
                 "status": _metadata_value(metadata, "status", "unknown"),
                 "freshness": _metadata_value(metadata, "freshness", "unknown"),
+                "page_type": _metadata_value(metadata, "page_type", "unknown"),
                 "tags": _parse_tags(metadata.get("tags", "")),
             }
         )

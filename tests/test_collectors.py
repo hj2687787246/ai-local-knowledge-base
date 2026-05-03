@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
 
 from ai_local_knowledge_base.collectors.github import parse_github_repositories
 from ai_local_knowledge_base.collectors.arxiv import parse_arxiv_entries
+from ai_local_knowledge_base.collectors.http import _certifi_cafile
 from ai_local_knowledge_base.collectors.hn import parse_hn_hits
 from ai_local_knowledge_base.collectors.official import parse_rss_items
 
 
 class CollectorTests(unittest.TestCase):
+    def test_http_uses_available_certifi_bundle(self) -> None:
+        cafile = _certifi_cafile()
+
+        self.assertTrue(cafile)
+        self.assertTrue(Path(cafile).is_file())
+
     def test_parse_github_repositories(self) -> None:
         payload = {
             "items": [

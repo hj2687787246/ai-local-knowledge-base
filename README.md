@@ -83,10 +83,11 @@ docs/           方案、边界、实现记录
 8. 生成主题日报和 `sources-YYYY-MM-DD.json`，写入 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
 9. 将日报来源升级为候选知识卡片，默认保留 `status: candidate`，CLI 和 MCP 写入工具都必须显式确认。
 10. 验证知识卡片 schema：`schema_version`、`status`、`source_type`、`source_url/source`、`updated_at`、`confidence`、`freshness`、`applies_to`。
-11. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
-12. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
-13. 支持每日邮件摘要 dry-run/真实发送，SMTP 密码只从环境变量读取。
-14. 支持每日维护脚本串联多主题采集、候选卡片沉淀、单封总览邮件、索引、卡片校验、评估、安全扫描和 ops run record。
+11. 审计知识新鲜度：高变化技术资料超过时限、`stale + approved`、`stale + high confidence` 会进入机器门禁。
+12. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
+13. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
+14. 支持每日邮件摘要 dry-run/真实发送，SMTP 密码只从环境变量读取。
+15. 支持每日维护脚本串联多主题采集、候选卡片沉淀、单封总览邮件、索引、卡片校验、新鲜度审计、评估、安全扫描和 ops run record。
 
 ## 常用命令
 
@@ -139,6 +140,8 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 & $py -m ai_local_knowledge_base.cli cards validate `
   --knowledge-root "D:\Develop\Knowledge\AI-KB"
 
+& $py -m ai_local_knowledge_base.cli ops freshness-audit --config configs/default.yaml
+
 & $py -m ai_local_knowledge_base.cli resources list `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
   --limit 20
@@ -155,7 +158,23 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
   -Config configs/default.yaml `
   -KnowledgeRoot "D:\Develop\Knowledge\AI-KB" `
   -Date "2026-04-30"
+
+& $py -m ai_local_knowledge_base.cli ops status --config configs/default.yaml
+
+& $py -m ai_local_knowledge_base.cli ops health --config configs/default.yaml
 ```
+
+## 运行闭环验证快照
+
+2026-05-03 已补齐知识质量和过期知识门禁：
+
+- 新增 `ops freshness-audit`，扫描 `cards/` 与 `wiki/` 的知识资产。
+- 每日维护脚本在 `cards validate` 后执行新鲜度审计，结果写入 run record 的 `freshness_audit`。
+- `ops health` 已把 `freshness_audit` 纳入健康门禁；存在阻断级过期、替代或冲突知识时会返回不健康。
+- 审计会输出 `refresh_candidates`，把需要重新核对的高变化资料变成可执行刷新队列。
+- 真实知识库审计：`checked_count: 654`、`high_change_count: 342`、`blocking_count: 0`、`warning_count: 0`、`refresh_candidate_count: 337`。
+- 真实运行控制面：`ops health --config configs/default.yaml` 返回 `status: healthy`，其中 `freshness_audit: ok`。
+- 代码验证：`Ran 109 tests ... OK`、`ruff check .` 通过、`compiled 36 files`。
 
 ## 成熟化验证快照
 
@@ -261,3 +280,4 @@ MCP resources：
 - `docs/codex-knowledge-workflow.md`
 - `docs/operations.md`
 - `docs/final-runtime-shape.md`
+- `docs/llm-wiki-knowledge-os.md`

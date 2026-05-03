@@ -21,8 +21,23 @@ def fetch_text(url: str, *, timeout: int = 20) -> str:
 
 
 def _ssl_context() -> ssl.SSLContext | None:
+    cafile = _certifi_cafile()
+    if not cafile:
+        return None
+    return ssl.create_default_context(cafile=cafile)
+
+
+def _certifi_cafile() -> str:
     try:
         import certifi
+
+        return certifi.where()
     except ImportError:
-        return None
-    return ssl.create_default_context(cafile=certifi.where())
+        pass
+
+    try:
+        from pip._vendor import certifi as pip_certifi
+
+        return pip_certifi.where()
+    except ImportError:
+        return ""

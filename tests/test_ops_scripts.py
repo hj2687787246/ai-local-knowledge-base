@@ -17,6 +17,7 @@ class OpsScriptTests(unittest.TestCase):
         self.assertIn("notify daily-email", script_text)
         self.assertIn("index rebuild", script_text)
         self.assertIn("cards validate", script_text)
+        self.assertIn("ops freshness-audit", script_text)
         self.assertIn("eval run", script_text)
         self.assertIn("scan_control_chars.py", script_text)
         self.assertIn("ops write-run-record", script_text)

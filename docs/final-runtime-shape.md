@@ -79,7 +79,7 @@ daily/
   mcp-server-resources-tools/
 ```
 
-旧 `cards/agent-rag/` 不必立即搬迁，但新增采集和新增卡片不应继续全部堆到这个目录。
+既有 `cards/agent-rag/` 不必立即搬迁，但新增采集和新增卡片不应继续全部堆到这个目录。
 
 ## 2. 三个目录边界
 
@@ -110,17 +110,18 @@ D:\Develop\Knowledge\AI-KB
 8. 日报和 `sources-YYYY-MM-DD.json` 可生成。
 9. sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
 10. 邮件摘要 CLI 支持 dry-run，SMTP 密码只从环境变量读取。
-11. `scripts/daily-maintenance.ps1` 默认读取 `collection_topics`，逐主题执行采集和候选卡片沉淀，随后生成单封 `AI 应用开发` 总览邮件，再统一重建索引、评估并写入 ops run record。
+11. `scripts/daily-maintenance.ps1` 默认读取 `collection_topics`，逐主题执行采集和候选卡片沉淀，随后生成单封 `AI 应用开发` 总览邮件，再统一重建索引、新鲜度审计、评估并写入 ops run record。
 12. 候选卡片升级需要显式确认。
 13. 评估集覆盖 Top-K、MRR、来源完整、敏感泄露、过期知识和答案点覆盖。
 14. DashScope embedding 默认使用 `text-embedding-v4`，Key 只从 `DASHSCOPE_API_KEY` 环境变量读取。
+15. `ops freshness-audit` 已把高变化知识过期、supersession、contradiction 和 refresh candidates 纳入机器门禁，并接入 `ops health`。
 
 ## 4. 真实运行闭环部件
 
 这些部件已经纳入工具仓，验收时按真实命令运行，不只看文档文本：
 
 1. `scripts/daily-maintenance.ps1`
-   - 串联采集、邮件摘要、索引重建、卡片校验、评估、安全扫描和 ops run record。
+   - 串联采集、邮件摘要、索引重建、卡片校验、新鲜度审计、评估、安全扫描和 ops run record。
    - 脚本必须能被 Windows 计划任务直接调用。
 
 2. 热度排序标准
@@ -179,7 +180,7 @@ failed_sources
 
 ```yaml
 collectors:
-  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,coding agent knowledge feedback loop,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
 ```
 
 `scripts/daily-maintenance.ps1` 不传 `-Topic` 时按这批主题运行；临时只跑一个主题时再显式传 `-Topic "agent rag"`。脚本会为每个主题生成独立日报和候选卡片，但邮件阶段会合并为 `daily/ai-app-development/sources-<date>.json`，只发送一封总览邮件。
@@ -299,7 +300,7 @@ notifications:
   summarizer_provider: "dashscope_chat"
   summarizer_timeout_seconds: 180
   summarizer_top_k: 5
-  summarizer_model: "qwen-plus"
+  summarizer_model: "qwen-turbo"
   summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
   summarizer_api_key_env: "DASHSCOPE_API_KEY"
 ```
@@ -479,9 +480,10 @@ scripts/send-daily-email.ps1
 4. 发送一封 `AI 应用开发` daily email summary。
 5. 全部主题结束后统一 index rebuild。
 6. cards validate。
-7. eval run --top-k 5。
-8. scan_control_chars。
-9. write ops run record，并记录 topics 和 topic_runs。
+7. ops freshness-audit。
+8. eval run --top-k 5。
+9. scan_control_chars。
+10. write ops run record，并记录 topics、topic_runs 和 freshness_audit。
 ```
 
 ## 8.1 额外治理问题
@@ -492,7 +494,7 @@ scripts/send-daily-email.ps1
 2. 噪声膨胀：自动沉淀只能写 `status: candidate`，低热度和低可信资料不能自动升为 `approved`。
 3. 重复资料：同一 URL、同一 GitHub repo、同一论文需要跨主题去重。
 4. 中文检索桥接：中文问题要通过 query expansion 映射到英文工程术语，例如“流式输出 -> SSE / streaming response”，“可观测性 -> tracing / observability”。
-5. 高变化 API：Qwen、OpenAI、LangChain、LangGraph、MCP 等资料必须带 freshness，编码前二次确认官方最新文档。
+5. 高变化 API：Qwen、OpenAI、LangChain、LangGraph、MCP 等资料必须带 freshness；超过 current 时限、`stale + approved`、`stale + high confidence`、已被替代但仍 approved、已被冲突证据推翻但仍 high confidence，都会进入机器门禁，编码前仍要二次确认官方最新文档。
 6. 评估覆盖：评估集不能只测 RAG/Agent，要覆盖模型接入、SSE、结构化输出、部署、成本、安全、前端体验。
 7. 邮件过载：多主题后邮件必须合并成一封总览摘要，不能每个主题发一封，也不能把所有来源原样堆给用户。
 
@@ -617,6 +619,8 @@ sources JSON 已生成。
 failed_sources 已记录。
 index rebuild 成功。
 cards validate invalid_count=0。
+freshness_audit blocking_count=0。
+freshness_audit refresh_candidate_count 可见。
 eval run 指标不退化。
 control_char finding_count=0。
 ops run record 已写入。

@@ -24,6 +24,26 @@ from ai_local_knowledge_base.storage.manifest import DEFAULT_EXCLUDE_PATTERNS, s
 from ai_local_knowledge_base.storage.text_safety import detect_prompt_injection_flags
 
 
+SQLITE_INDEX_SCHEMA_VERSION = "ai-local-kb-sqlite-v2"
+SQLITE_INDEX_REQUIRED_COLUMNS = (
+    "relative_path",
+    "title",
+    "body",
+    "source",
+    "source_url",
+    "source_path",
+    "source_type",
+    "updated_at",
+    "confidence",
+    "status",
+    "freshness",
+    "page_type",
+    "tags",
+    "safety_flags",
+    "sha256",
+)
+
+
 @dataclass(frozen=True)
 class SqliteSearchResult:
     """SQLite 检索结果。
@@ -43,6 +63,7 @@ class SqliteSearchResult:
     :param tags: 文档标签。
     :param matched_by: 命中方式。
     :param safety_flags: 资料安全标记。
+    :param page_type: LLM Wiki 页面类型。
     """
 
     relative_path: str
@@ -60,6 +81,7 @@ class SqliteSearchResult:
     tags: tuple[str, ...]
     matched_by: str
     safety_flags: tuple[str, ...]
+    page_type: str = "unknown"
 
 
 def rebuild_sqlite_index(
@@ -98,6 +120,7 @@ def rebuild_sqlite_index(
                 confidence TEXT NOT NULL,
                 status TEXT NOT NULL,
                 freshness TEXT NOT NULL,
+                page_type TEXT NOT NULL,
                 tags TEXT NOT NULL,
                 safety_flags TEXT NOT NULL,
                 sha256 TEXT NOT NULL
@@ -105,6 +128,7 @@ def rebuild_sqlite_index(
             """
         )
         fts_enabled = _create_fts_table(conn)
+        _write_schema_metadata(conn)
 
         for markdown_file in files:
             text = markdown_file.read_text(encoding="utf-8")
@@ -116,8 +140,8 @@ def rebuild_sqlite_index(
             conn.execute(
                 """
                 INSERT INTO documents
-                (relative_path, title, body, source, source_url, source_path, source_type, updated_at, confidence, status, freshness, tags, safety_flags, sha256)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (relative_path, title, body, source, source_url, source_path, source_type, updated_at, confidence, status, freshness, page_type, tags, safety_flags, sha256)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     relative_path,
@@ -131,6 +155,7 @@ def rebuild_sqlite_index(
                     _metadata_value(metadata, "confidence", "unknown"),
                     _metadata_value(metadata, "status", "unknown"),
                     _metadata_value(metadata, "freshness", "unknown"),
+                    _metadata_value(metadata, "page_type", "unknown"),
                     tags,
                     ",".join(detect_prompt_injection_flags(text)),
                     sha256_file(markdown_file),
@@ -143,7 +168,29 @@ def rebuild_sqlite_index(
                 )
         conn.commit()
 
-    return {"document_count": len(files), "sqlite_path": str(path)}
+    return {
+        "document_count": len(files),
+        "sqlite_path": str(path),
+        "schema_version": SQLITE_INDEX_SCHEMA_VERSION,
+    }
+
+
+def sqlite_index_schema_status(db_path: Path | str) -> str:
+    """检查 SQLite 派生索引是否满足当前检索契约。"""
+
+    path = Path(db_path)
+    if not path.is_file():
+        return "missing"
+    try:
+        with closing(sqlite3.connect(path)) as conn:
+            if not _has_current_schema_metadata(conn):
+                return "schema_refresh_required"
+            columns = _document_columns(conn)
+            if not set(SQLITE_INDEX_REQUIRED_COLUMNS).issubset(columns):
+                return "schema_refresh_required"
+    except sqlite3.Error:
+        return "schema_refresh_required"
+    return "current"
 
 
 def search_sqlite_index(
@@ -168,6 +215,7 @@ def search_sqlite_index(
 
     active_filters = filters or SearchFilters()
     with closing(sqlite3.connect(db_path)) as conn:
+        _ensure_current_schema(conn)
         conn.row_factory = sqlite3.Row
         if _has_fts_table(conn):
             fts_filter_sql, fts_filter_params = _filter_sql(active_filters, table_alias="d")
@@ -209,6 +257,37 @@ def _create_fts_table(conn: sqlite3.Connection) -> bool:
         return False
 
 
+def _write_schema_metadata(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE TABLE index_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute(
+        "INSERT INTO index_metadata(key, value) VALUES (?, ?)",
+        ("schema_version", SQLITE_INDEX_SCHEMA_VERSION),
+    )
+
+
+def _has_current_schema_metadata(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'index_metadata'"
+    ).fetchone()
+    if row is None:
+        return False
+    version_row = conn.execute(
+        "SELECT value FROM index_metadata WHERE key = 'schema_version'"
+    ).fetchone()
+    return version_row is not None and version_row[0] == SQLITE_INDEX_SCHEMA_VERSION
+
+
+def _document_columns(conn: sqlite3.Connection) -> set[str]:
+    return {str(row[1]) for row in conn.execute("PRAGMA table_info(documents)").fetchall()}
+
+
+def _ensure_current_schema(conn: sqlite3.Connection) -> None:
+    if not _has_current_schema_metadata(conn):
+        raise ValueError("SQLite derived index schema requires rebuild.")
+    if not set(SQLITE_INDEX_REQUIRED_COLUMNS).issubset(_document_columns(conn)):
+        raise ValueError("SQLite derived index schema requires rebuild.")
+
+
 def _has_fts_table(conn: sqlite3.Connection) -> bool:
     row = conn.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'documents_fts'"
@@ -217,7 +296,7 @@ def _has_fts_table(conn: sqlite3.Connection) -> bool:
 
 
 def _fts_query(tokens: tuple[str, ...]) -> str:
-    return " ".join(f'"{token.replace("\"", "\"\"")}"' for token in tokens)
+    return " ".join('"{}"'.format(token.replace('"', '""')) for token in tokens)
 
 
 def _score_row(row: sqlite3.Row, tokens: tuple[str, ...]) -> float:
@@ -248,6 +327,7 @@ def _row_to_result(row: sqlite3.Row, *, score: float, matched_by: str) -> Sqlite
         tags=tuple(tag for tag in row["tags"].split(",") if tag),
         matched_by=matched_by,
         safety_flags=tuple(flag for flag in row["safety_flags"].split(",") if flag),
+        page_type=row["page_type"],
     )
 
 

@@ -148,7 +148,7 @@ class EmailSummaryTests(unittest.TestCase):
                     result = send_daily_email_summary(sources_path, settings, dry_run=True, preview_path=preview_path)
 
             preview_text = preview_path.read_text(encoding="utf-8")
-            self.assertEqual(result["summarizer_status"], "dashscope_chat_error:RuntimeError")
+            self.assertTrue(str(result["summarizer_status"]).startswith("dashscope_chat_error:RuntimeError"))
             self.assertIn("Qwen 中文总结暂不可用", preview_text)
             self.assertIn("今日结论", preview_text)
 

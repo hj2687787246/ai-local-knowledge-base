@@ -15,14 +15,18 @@ from ai_local_knowledge_base.collectors.official import collect_rss_items
 from ai_local_knowledge_base.collectors.pipeline import CollectorPolicy, collect_topic_sources
 from ai_local_knowledge_base.config import load_config
 from ai_local_knowledge_base.curators.cards import promote_sources_to_candidate_cards
+from ai_local_knowledge_base.curators.research import run_research_topic
 from ai_local_knowledge_base.evaluation.runner import run_evaluation, save_evaluation_report
 from ai_local_knowledge_base.mcp_server.server import read_card_payload, search_kb_payload
 from ai_local_knowledge_base.mcp_server.server import find_related_projects_payload, latest_daily_payload
 from ai_local_knowledge_base.mcp_server.server import list_mcp_resources_payload, tool_permissions_payload
 from ai_local_knowledge_base.notifications.email_summary import send_daily_email_summary
+from ai_local_knowledge_base.ops.health import build_health_report, build_status_report
 from ai_local_knowledge_base.ops.run_record import load_payload, write_run_record
 from ai_local_knowledge_base.retrieval.search import SearchFilters
 from ai_local_knowledge_base.storage.card_schema import validate_card_file
+from ai_local_knowledge_base.storage.freshness_audit import build_freshness_audit
+from ai_local_knowledge_base.storage.wiki_schema import is_wiki_page, lint_wiki_file, validate_wiki_file
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
 from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 from ai_local_knowledge_base.storage.manifest import (
@@ -104,7 +108,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             freshness=tuple(args.freshness or []),
             path_prefixes=tuple(args.path_prefix or []),
         )
-        _print_json(search_kb_payload(args.knowledge_root, args.query, top_k=args.top_k, filters=filters))
+        _print_json(
+            search_kb_payload(
+                args.knowledge_root,
+                args.query,
+                top_k=args.top_k,
+                filters=filters,
+                query_type=args.query_type,
+            )
+        )
         return 0
 
     if args.command == "read-card":
@@ -226,6 +238,63 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
+    if args.command == "wiki" and args.wiki_command == "validate":
+        results = []
+        for path in scan_markdown_files(args.knowledge_root):
+            if not is_wiki_page(path):
+                continue
+            result = validate_wiki_file(path)
+            results.append(
+                {
+                    "path": str(path),
+                    "valid": result.valid,
+                    "schema_version": result.schema_version,
+                    "errors": result.errors,
+                }
+            )
+        invalid_count = sum(1 for result in results if not result["valid"])
+        _print_json(
+            {
+                "wiki_page_count": len(results),
+                "invalid_count": invalid_count,
+                "results": results,
+            }
+        )
+        return 0 if invalid_count == 0 else 1
+
+    if args.command == "wiki" and args.wiki_command == "lint":
+        findings = []
+        for path in scan_markdown_files(args.knowledge_root):
+            if not is_wiki_page(path):
+                continue
+            for finding in lint_wiki_file(path):
+                findings.append({"path": str(path), "finding": finding})
+        _print_json({"finding_count": len(findings), "findings": findings})
+        return 0 if not findings else 1
+
+    if args.command == "research" and args.research_command == "run":
+        if not args.confirmed:
+            _print_json(
+                {
+                    "status": "blocked",
+                    "requires_confirmation": True,
+                    "reason": "research run writes candidate wiki pages and requires --confirmed.",
+                    "page_count": 0,
+                    "pages": [],
+                }
+            )
+            return 0
+        pages = run_research_topic(args.knowledge_root, topic=args.topic, run_date=args.date)
+        _print_json(
+            {
+                "status": "generated",
+                "requires_confirmation": False,
+                "page_count": len(pages),
+                "pages": [str(path) for path in pages],
+            }
+        )
+        return 0
+
     if args.command == "resources" and args.resources_command == "list":
         _print_json(list_mcp_resources_payload(args.knowledge_root, limit=args.limit))
         return 0
@@ -239,6 +308,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         record_path = write_run_record(args.knowledge_root, date=args.date, payload=payload)
         _print_json({"status": "recorded", "record_path": str(record_path)})
         return 0
+
+    if args.command == "ops" and args.ops_command == "health":
+        config = load_config(args.config)
+        report = build_health_report(
+            config,
+            now=args.now,
+            max_run_age_hours=args.max_run_age_hours,
+            scheduled_task_name=args.scheduled_task_name,
+            skip_scheduled_task=args.skip_scheduled_task,
+            eval_thresholds=_ops_eval_thresholds(args),
+            allow_email_dry_run=args.allow_email_dry_run,
+        )
+        _print_json(report)
+        return 0 if report["status"] == "healthy" else 1
+
+    if args.command == "ops" and args.ops_command == "status":
+        config = load_config(args.config)
+        _print_json(
+            build_status_report(
+                config,
+                now=args.now,
+                max_run_age_hours=args.max_run_age_hours,
+                scheduled_task_name=args.scheduled_task_name,
+                skip_scheduled_task=args.skip_scheduled_task,
+                eval_thresholds=_ops_eval_thresholds(args),
+                allow_email_dry_run=args.allow_email_dry_run,
+            )
+        )
+        return 0
+
+    if args.command == "ops" and args.ops_command == "freshness-audit":
+        config = load_config(args.config)
+        report = build_freshness_audit(config.knowledge_root, now=args.now)
+        _print_json(report)
+        return 0 if report["status"] == "ok" else 1
 
     parser.print_help()
     return 2
@@ -276,6 +380,7 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument("--freshness", action="append", default=[])
     search_parser.add_argument("--path-prefix", action="append", default=[])
     search_parser.add_argument("--min-confidence", default="")
+    search_parser.add_argument("--query-type", default="")
 
     read_card_parser = subparsers.add_parser("read-card", help="Read one knowledge card.")
     read_card_parser.add_argument("--knowledge-root", required=True, type=Path)
@@ -337,6 +442,21 @@ def build_parser() -> argparse.ArgumentParser:
     validate_cards = cards_subparsers.add_parser("validate", help="Validate card frontmatter schema.")
     validate_cards.add_argument("--knowledge-root", required=True, type=Path)
 
+    wiki_parser = subparsers.add_parser("wiki", help="Validate and lint LLM Wiki pages.")
+    wiki_subparsers = wiki_parser.add_subparsers(dest="wiki_command")
+    validate_wiki = wiki_subparsers.add_parser("validate", help="Validate llm-wiki-page-v1 frontmatter.")
+    validate_wiki.add_argument("--knowledge-root", required=True, type=Path)
+    lint_wiki = wiki_subparsers.add_parser("lint", help="Lint LLM Wiki governance risks.")
+    lint_wiki.add_argument("--knowledge-root", required=True, type=Path)
+
+    research_parser = subparsers.add_parser("research", help="Generate research candidate wiki pages.")
+    research_subparsers = research_parser.add_subparsers(dest="research_command")
+    run_research = research_subparsers.add_parser("run", help="Generate source_index and research candidate pages.")
+    run_research.add_argument("--knowledge-root", required=True, type=Path)
+    run_research.add_argument("--topic", required=True)
+    run_research.add_argument("--date")
+    run_research.add_argument("--confirmed", action="store_true")
+
     resources_parser = subparsers.add_parser("resources", help="Inspect MCP resource payloads.")
     resources_subparsers = resources_parser.add_subparsers(dest="resources_command")
     list_resources = resources_subparsers.add_parser("list", help="List kb:// Markdown resources.")
@@ -347,19 +467,50 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_subparsers = mcp_parser.add_subparsers(dest="mcp_command")
     mcp_subparsers.add_parser("permissions", help="List read-only and confirmation-required tools.")
 
-    ops_parser = subparsers.add_parser("ops", help="Write operations records.")
+    ops_parser = subparsers.add_parser("ops", help="Inspect and write operations records.")
     ops_subparsers = ops_parser.add_subparsers(dest="ops_command")
     write_record = ops_subparsers.add_parser("write-run-record", help="Write an ops run record JSON.")
     write_record.add_argument("--knowledge-root", required=True, type=Path)
     write_record.add_argument("--date", required=True)
     write_record.add_argument("--payload-path", type=Path)
     write_record.add_argument("--status", default="unknown")
+    health = ops_subparsers.add_parser("health", help="Run machine-checkable runtime health gates.")
+    _add_ops_health_args(health)
+    status = ops_subparsers.add_parser("status", help="Print a human-readable runtime status payload.")
+    _add_ops_health_args(status)
+    freshness_audit = ops_subparsers.add_parser("freshness-audit", help="Audit knowledge freshness gates.")
+    freshness_audit.add_argument("--config", required=True, type=Path)
+    freshness_audit.add_argument("--now")
 
     return parser
 
 
 def _print_json(payload: object) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _add_ops_health_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--now")
+    parser.add_argument("--max-run-age-hours", type=int, default=26)
+    parser.add_argument("--scheduled-task-name", default="AI-KB-Daily-Maintenance")
+    parser.add_argument("--skip-scheduled-task", action="store_true")
+    parser.add_argument("--allow-email-dry-run", action="store_true")
+    parser.add_argument("--min-eval-question-count", type=float, default=20)
+    parser.add_argument("--min-eval-top-k-hit-rate", type=float, default=0.90)
+    parser.add_argument("--min-eval-mrr", type=float, default=0.80)
+    parser.add_argument("--min-eval-source-completeness", type=float, default=1.0)
+    parser.add_argument("--min-eval-answer-point-coverage", type=float, default=0.90)
+
+
+def _ops_eval_thresholds(args: argparse.Namespace) -> dict[str, float]:
+    return {
+        "question_count": args.min_eval_question_count,
+        "top_k_hit_rate": args.min_eval_top_k_hit_rate,
+        "mrr": args.min_eval_mrr,
+        "source_completeness": args.min_eval_source_completeness,
+        "answer_point_coverage": args.min_eval_answer_point_coverage,
+    }
 
 
 def _collector_policy_from_args(args: argparse.Namespace, config: object | None) -> CollectorPolicy:

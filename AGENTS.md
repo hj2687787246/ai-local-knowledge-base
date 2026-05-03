@@ -70,6 +70,7 @@ D:\Develop\Knowledge\AI-KB
 6. `README.md`
 7. `docs/workspace-boundary.md`
 8. `docs/ai-local-knowledge-base-final-plan.md`
+9. `docs/llm-wiki-knowledge-os.md`
 
 ## 不要乱动
 
@@ -86,4 +87,3 @@ D:\Develop\Knowledge\AI-KB
 - 关键注释解释“为什么这样做”或“这一步防什么坑”，不要只复述代码字面。
 - 关键流程的日志至少覆盖：入口开始、关键分支、失败、完成；避免无意义流水账。
 - 涉及 OpenAI API、MCP、LangChain、LangGraph、向量库、前端框架等高变化 API 时，编码前必须核对官方最新文档或可靠最新来源。
-

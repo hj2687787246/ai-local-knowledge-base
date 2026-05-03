@@ -117,7 +117,7 @@ def build_manifest_records(
 def detect_stale_records(records: Iterable[ManifestRecord], knowledge_root: Path | str) -> list[ManifestRecord]:
     """检查 manifest 记录对应文件是否已经变化。
 
-    :param records: 旧 manifest 记录。
+    :param records: 已有 manifest 记录。
     :param knowledge_root: 知识库根目录。
     :return: 带最新 index_status 的记录列表。
     """

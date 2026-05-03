@@ -46,6 +46,40 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
   --relative-path "cards/rag/local-rag-open-source-options.md"
 ```
 
+## 3.1 空命中后的联网回写闭环
+
+当本地知识库没有搜到能解决当前问题的资料时，Codex / 指挥官可以联网搜索，但这不是一次性临时动作。闭环固定为：
+
+1. 记录本地 AI-KB 空命中：查询词、过滤条件和缺口。
+2. 联网只搜索当前问题需要的官方文档、源码、issue、论文或技术博客。
+3. 只有外部资料实际被采用并通过当前项目验证后，才写入长期知识库。
+4. 写入默认是 `status: candidate`，不能直接伪装成 approved。
+5. 把本次有效查询词补进 `collection_topics`、source-index 或 research candidate 的关键词种子。
+6. 运行 cards / wiki 校验，并用新增关键词搜索一次，确认下次能召回。
+
+推荐回写方式：
+
+```powershell
+# 日报 sources JSON 已存在时，提升为 candidate cards
+& $py -m ai_local_knowledge_base.cli promote daily-to-cards `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\<topic>\sources-<YYYY-MM-DD>.json" `
+  --topic "<topic>" `
+  --confirmed
+
+# 还只是研究主题时，先生成 source-index 和 research candidate
+& $py -m ai_local_knowledge_base.cli research run `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB" `
+  --topic "coding agent knowledge feedback loop" `
+  --confirmed
+
+& $py -m ai_local_knowledge_base.cli cards validate `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB"
+
+& $py -m ai_local_knowledge_base.cli wiki validate `
+  --knowledge-root "D:\Develop\Knowledge\AI-KB"
+```
+
 当需要了解可暴露给 MCP client 的 Markdown 资源：
 
 ```powershell

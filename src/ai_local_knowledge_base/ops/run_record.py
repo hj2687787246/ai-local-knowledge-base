@@ -26,7 +26,10 @@ def write_run_record(knowledge_root: Path | str, *, date: str, payload: dict[str
 
     record = {
         "date": date,
-        "recorded_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "recorded_at": payload.get(
+            "recorded_at",
+            datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        ),
         "status": payload.get("status", "unknown"),
         "topic": payload.get("topic", ""),
         "topics": payload.get("topics", []),
@@ -37,6 +40,7 @@ def write_run_record(knowledge_root: Path | str, *, date: str, payload: dict[str
         "email": payload.get("email", {}),
         "index": payload.get("index", {}),
         "cards": payload.get("cards", {}),
+        "freshness_audit": payload.get("freshness_audit", {}),
         "eval": payload.get("eval", {}),
         "control_char": payload.get("control_char", {}),
         "started_at": payload.get("started_at", ""),

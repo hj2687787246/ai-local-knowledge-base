@@ -177,7 +177,7 @@ notifications:
   summarizer_provider: "dashscope_chat"
   summarizer_timeout_seconds: 180
   summarizer_top_k: 5
-  summarizer_model: "qwen-plus"
+  summarizer_model: "qwen-turbo"
   summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
   summarizer_api_key_env: "DASHSCOPE_API_KEY"
 ```
@@ -249,7 +249,55 @@ D:\Develop\Knowledge\AI-KB\cards\agent-rag\
 
 预期 `invalid_count: 0`。
 
-## 7. 评估
+## 7. 新鲜度审计
+
+知识过期不是只靠 frontmatter 自觉维护。每日维护会执行新鲜度审计，把高变化技术资料的 `freshness`、`confidence`、`status` 和 `updated_at` 纳入机器门禁：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli ops freshness-audit --config configs/default.yaml
+```
+
+审计范围覆盖：
+
+```text
+cards/
+wiki/
+schema_version: ai-local-kb-card-v1
+schema_version: llm-wiki-page-v1
+```
+
+阻断规则：
+
+```text
+freshness=stale 且 status=approved
+freshness=stale 且 confidence=high
+高变化资料 freshness=current 超过 90 天且 status=approved
+高变化资料 freshness=current 超过 90 天且 confidence=high
+存在 contradicted_by 且 status=approved 或 confidence=high
+存在 superseded_by 且仍保持 approved 或 current/stable high confidence
+approved 资料的 supersedes/superseded_by/contradicted_by 本地引用无法解析
+```
+
+提醒规则：
+
+```text
+高变化资料 freshness=stable 超过 180 天
+```
+
+高变化资料包括 OpenAI、DashScope、Qwen、LangChain、LangGraph、MCP、Tool Calling、Structured Output、Streaming、SSE、WebSocket、LLM API、SDK 等容易快速变化的主题。稳定架构笔记不会因为时间久自动阻断，但会继续受 schema、来源和评估门禁约束。
+
+预期正式运行输出：
+
+```text
+status: ok
+blocking_count: 0
+refresh_candidate_count
+refresh_candidates
+```
+
+`refresh_candidates` 是自动刷新队列，不代表系统失败。它会列出 `check-before-implementation`、高变化 current 临近复核期、存在 supersession/contradiction 关系的资料，供后续采集、Research 或人工复核优先处理。
+
+## 8. 评估
 
 运行 20 条固定评估集：
 
@@ -273,7 +321,7 @@ must_not_include_violation_count
 answer_point_coverage
 ```
 
-## 8. 安全扫描
+## 9. 安全扫描
 
 控制字符扫描：
 
@@ -285,7 +333,7 @@ answer_point_coverage
 
 提示注入防护由检索和读取 payload 返回 `safety_flags`，发现常见短语时标记 `prompt_injection_phrase`。
 
-## 9. 每日维护闭环
+## 10. 每日维护闭环
 
 每日维护主入口：
 
@@ -306,6 +354,7 @@ write digest sources JSON: daily/ai-app-development/sources-<date>.json
 notify daily-email once for AI 应用开发
 index rebuild
 cards validate
+ops freshness-audit
 eval run --top-k 5
 scan_control_chars.py
 ops write-run-record
@@ -336,6 +385,7 @@ digest_sources_path
 failed_sources
 steps
 paths
+freshness_audit
 ```
 
 手动写入运行记录的 CLI：
@@ -347,7 +397,7 @@ paths
   --payload-path ".\run-payload.json"
 ```
 
-## 10. Windows 计划任务
+## 11. Windows 计划任务
 
 创建任务：
 
@@ -369,7 +419,61 @@ schtasks /Delete /TN "AI-KB-Daily-Maintenance" /F
 
 验收计划任务时，应检查当天 `ops\runs\<date>.json` 是否存在并包含每步状态。
 
-## 11. 恢复
+## 12. 运行控制面
+
+`ops status` 给人看，永远返回 0，适合日常巡检：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli ops status --config configs/default.yaml
+```
+
+`ops health` 是机器门禁，不健康时返回 1：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli ops health --config configs/default.yaml
+```
+
+健康门禁覆盖：
+
+```text
+knowledge_root exists
+scheduled_task registered
+latest_run recent and completed
+collection_output item_count > 0
+email_delivery sent
+model_summary dashscope_chat
+eval_quality meets thresholds
+freshness_audit no blocking findings
+freshness_audit refresh candidates visible
+sqlite_schema current
+manifest fresh
+vector_index readable
+cards validate
+wiki validate and lint
+```
+
+默认质量阈值：
+
+```text
+question_count >= 20
+top_k_hit_rate >= 0.90
+mrr >= 0.80
+source_completeness >= 1.0
+answer_point_coverage >= 0.90
+sensitive_leakage_count = 0
+stale_knowledge_hit_count = 0
+must_not_include_violation_count = 0
+```
+
+临时 dry-run 调试可显式放宽邮件门禁，但正式运行不要使用：
+
+```powershell
+& $py -m ai_local_knowledge_base.cli ops health `
+  --config configs/default.yaml `
+  --allow-email-dry-run
+```
+
+## 13. 恢复
 
 新窗口恢复顺序：
 

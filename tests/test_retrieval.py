@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -109,6 +111,52 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual(results[0].matched_by, "markdown_scan")
             self.assertEqual(results[0].index_status, "stale")
 
+    def test_search_kb_marks_schema_refresh_required_and_uses_markdown_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            card = root / "cards" / "schema.md"
+            card.write_text("# Schema Refresh\nschemafreshness\n", encoding="utf-8")
+            files = scan_markdown_files(root)
+            records = build_manifest_records(
+                files,
+                root,
+                chunker_version="markdown-aware-v1",
+                embedding_model="local-token-v1",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            db_path = root / "index" / "sqlite" / "kb.sqlite3"
+            db_path.parent.mkdir(parents=True)
+
+            with closing(sqlite3.connect(db_path)) as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE documents (
+                        relative_path TEXT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        source_url TEXT NOT NULL,
+                        source_path TEXT NOT NULL,
+                        source_type TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        confidence TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        freshness TEXT NOT NULL,
+                        tags TEXT NOT NULL,
+                        safety_flags TEXT NOT NULL,
+                        sha256 TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.commit()
+
+            results = search_kb(root, "schemafreshness", top_k=3)
+
+            self.assertEqual(results[0].relative_path, "cards/schema.md")
+            self.assertEqual(results[0].matched_by, "markdown_scan")
+            self.assertEqual(results[0].index_status, "schema_refresh_required")
+
     def test_search_kb_expands_ai_app_development_terms(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
@@ -173,6 +221,54 @@ class RetrievalTests(unittest.TestCase):
             results = search_kb(root, "检索质量评估应该覆盖哪些指标？", top_k=5)
 
             self.assertEqual(results[0].relative_path, "ai-local-knowledge-base-final-plan.md")
+
+    def test_search_kb_uses_query_type_to_prefer_wiki_architecture_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "wiki" / "architecture").mkdir(parents=True)
+            (root / "cards" / "rag").mkdir(parents=True)
+            (root / "wiki" / "architecture" / "llm-wiki.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "schema_version: llm-wiki-page-v1",
+                        "title: LLM Wiki Architecture",
+                        "page_type: architecture",
+                        "status: approved",
+                        "confidence: high",
+                        "freshness: stable",
+                        "source_type: project",
+                        "provenance: [docs/llm-wiki-knowledge-os.md]",
+                        "updated_at: 2026-05-02",
+                        "tags: [llm-wiki, rag]",
+                        "---",
+                        "# LLM Wiki Architecture",
+                        "RAG GraphRAG LLM Wiki architecture knowledge operating system.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (root / "cards" / "rag" / "candidate-rag.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: RAG Candidate",
+                        "tags: [rag]",
+                        "status: candidate",
+                        "confidence: medium",
+                        "freshness: check-before-implementation",
+                        "source_type: blog",
+                        "---",
+                        "# RAG Candidate",
+                        "RAG GraphRAG LLM Wiki architecture knowledge operating system architecture architecture.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "LLM Wiki RAG GraphRAG 架构", top_k=1, query_type="architecture")
+
+            self.assertEqual(results[0].relative_path, "wiki/architecture/llm-wiki.md")
 
     def test_search_kb_overfetches_index_candidates_before_final_rerank(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -224,7 +224,9 @@ def _build_model_summary_if_enabled(
         )
         return summary, "dashscope_chat"
     except Exception as exc:
-        return "", f"dashscope_chat_error:{exc.__class__.__name__}"
+        error = str(exc).replace("\r", " ").replace("\n", " ").strip()
+        detail = f":{error[:160]}" if error else ""
+        return "", f"dashscope_chat_error:{exc.__class__.__name__}{detail}"
 
 
 def _build_summary_prompt(topic: str, date: str, items: list[SourceItem], failed_sources: list[object]) -> str:
