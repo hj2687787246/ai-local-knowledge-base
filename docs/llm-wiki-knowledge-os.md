@@ -17,7 +17,7 @@
 
 ```text
 传统 RAG：
-  文档 -> chunk -> embedding -> top_k -> answer
+  文档 -> chunk -> FTS/context_k -> answer
 
 下一阶段：
   Raw / Wiki / Schema / Index / Runtime
@@ -205,9 +205,9 @@ Index 层是派生层，可以重建。
 原则：
 
 1. Index 不拥有真相，Markdown / Wiki 才拥有真相。
-2. Index 必须记录 `sha256`、chunker version、embedding model、indexed_at 和 index_status。
+2. Index 必须记录 `sha256`、chunker version、indexed_at 和 index_status。
 3. Markdown 改动后必须标记 stale。
-4. embedding 模型或 chunk 策略改变后必须可重建。
+4. chunk 策略或索引 schema 改变后必须可重建。
 
 ### 4.5 Runtime 层
 
@@ -407,7 +407,7 @@ TGLTommy.com 这类站点适合先作为 `source_index` 或 `research`，不能�
    写入 provenance、related_pages、contradicted_by、supersedes。
 
 8. Index
-   计算 SHA-256，更新 SQLite / FTS / vector / manifest。
+   计算 SHA-256，更新 SQLite / FTS / manifest。
 ```
 
 增量策略：
@@ -415,7 +415,7 @@ TGLTommy.com 这类站点适合先作为 `source_index` 或 `research`，不能�
 1. 每个 raw source 保存 content hash。
 2. hash 未变化时不重复编译。
 3. 只重建 stale 页面相关索引。
-4. embedding 失败时不阻断全文检索。
+4. 非检索模型调用失败时不阻断全文检索。
 5. 单源失败不阻断整轮 daily / research。
 
 ## 7. Adaptive Query 路由
@@ -879,8 +879,8 @@ TGLTommy.com 处理规则：
 当前系统已经具备：
 
 1. Markdown 主知识资产。
-2. SQLite / FTS / vector 派生索引。
-3. hybrid search、RRF、rerank。
+2. SQLite / FTS 派生索引。
+3. query expansion、metadata filter、rerank。
 4. MCP tools/resources。
 5. 每日采集、邮件摘要、候选卡片自动沉淀。
 6. `approved / candidate` 状态。

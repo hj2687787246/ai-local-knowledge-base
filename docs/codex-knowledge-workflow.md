@@ -32,10 +32,11 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 
 & $py -m ai_local_knowledge_base.cli search `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
-  --query "local rag mcp markdown hybrid search" `
+  --query "local rag mcp markdown fts search" `
   --tag rag `
   --min-confidence medium `
-  --top-k 5
+  --top-k 5 `
+  --context-k 20
 ```
 
 如果命中高质量卡片，再读取：
@@ -109,7 +110,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 
 只读工具可以默认调用：
 
-- `search_kb_tool(query, top_k=5, tags=[], source_types=[], statuses=[], freshness=[], min_confidence="", path_prefixes=[])`
+- `search_kb_tool(query, top_k=5, context_k=20, tags=[], source_types=[], statuses=[], freshness=[], min_confidence="", path_prefixes=[])`
 - `read_card_tool(relative_path)`
 - `latest_daily_tool(topic, days=7)`
 - `find_related_projects_tool(topic, top_k=5)`
@@ -121,6 +122,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 {
   "query": "MCP resource",
   "top_k": 5,
+  "context_k": 20,
   "tags": ["resource"],
   "source_types": ["official"],
   "min_confidence": "medium"
@@ -152,9 +154,9 @@ Codex 或指挥官使用本地知识库资料时，必须说明：
 
 1. 本地知识卡片
    来源：D:\Develop\Knowledge\AI-KB\cards\rag\local-rag-open-source-options.md
-   采用：本地同义词 query expansion + BM25/FTS + 向量检索 + RRF 融合 + rerank 的分层检索思路。
-   调整：当前项目使用 SQLite FTS + local-token vector 做可重建派生索引。
-   未照搬：没有默认引入外部向量库，先保证本地可验证和可恢复。
+   采用：本地同义词 query expansion + BM25/FTS + metadata filter + rerank 的分层检索思路。
+   调整：当前项目使用 SQLite/FTS 作为当前验收主路径，并用 context_k 给 Codex 暴露更多 supporting_results。
+   未照搬：不把向量检索作为当前主链路，先保证全文召回和可审计 metadata 稳定。
 ```
 
 ## 6. 安全规则

@@ -28,7 +28,6 @@ from ai_local_knowledge_base.storage.card_schema import validate_card_file
 from ai_local_knowledge_base.storage.freshness_audit import build_freshness_audit
 from ai_local_knowledge_base.storage.wiki_schema import is_wiki_page, lint_wiki_file, validate_wiki_file
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
-from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 from ai_local_knowledge_base.storage.manifest import (
     build_manifest_records,
     manifest_payload,
@@ -53,7 +52,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             files,
             args.knowledge_root,
             chunker_version=args.chunker_version,
-            embedding_model=args.embedding_model,
         )
         save_manifest_records(records, args.manifest_path)
         _print_json(manifest_payload(records))
@@ -66,27 +64,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             files,
             config.knowledge_root,
             chunker_version=config.index.chunker_version,
-            embedding_model=config.index.embedding_model,
         )
         manifest_path = config.index.manifest_dir / "manifest.json"
         sqlite_path = config.index.sqlite_dir / "kb.sqlite3"
-        vector_path = config.index.vector_dir / "vectors.json"
         save_manifest_records(records, manifest_path)
         sqlite_stats = rebuild_sqlite_index(
             config.knowledge_root,
             sqlite_path,
-            exclude_patterns=config.exclude_patterns,
-        )
-        vector_stats = rebuild_vector_index(
-            config.knowledge_root,
-            vector_path,
-            embedding_provider=config.index.embedding_provider,
-            embedding_model=config.index.embedding_model,
-            embedding_dimension=config.index.embedding_dimension,
-            embedding_api_base=config.index.embedding_api_base,
-            embedding_api_key_env=config.index.embedding_api_key_env,
-            embedding_batch_size=config.index.embedding_batch_size,
-            embedding_fallback_provider=config.index.embedding_fallback_provider,
             exclude_patterns=config.exclude_patterns,
         )
         _print_json(
@@ -94,7 +78,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "document_count": len(records),
                 "manifest_path": str(manifest_path),
                 "sqlite": sqlite_stats,
-                "vector": vector_stats,
             }
         )
         return 0
@@ -113,6 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.knowledge_root,
                 args.query,
                 top_k=args.top_k,
+                context_k=args.context_k,
                 filters=filters,
                 query_type=args.query_type,
             )
@@ -363,17 +347,17 @@ def build_parser() -> argparse.ArgumentParser:
     build_manifest.add_argument("--knowledge-root", required=True, type=Path)
     build_manifest.add_argument("--manifest-path", required=True, type=Path)
     build_manifest.add_argument("--chunker-version", required=True)
-    build_manifest.add_argument("--embedding-model", required=True)
 
     index_parser = subparsers.add_parser("index", help="Manage derived indexes.")
     index_subparsers = index_parser.add_subparsers(dest="index_command")
-    rebuild_index = index_subparsers.add_parser("rebuild", help="Rebuild manifest, SQLite, and vector indexes.")
+    rebuild_index = index_subparsers.add_parser("rebuild", help="Rebuild manifest and SQLite/FTS indexes.")
     rebuild_index.add_argument("--config", required=True, type=Path)
 
     search_parser = subparsers.add_parser("search", help="Search local Markdown knowledge.")
     search_parser.add_argument("--knowledge-root", required=True, type=Path)
     search_parser.add_argument("--query", required=True)
     search_parser.add_argument("--top-k", type=int, default=5)
+    search_parser.add_argument("--context-k", type=int, default=20)
     search_parser.add_argument("--tag", action="append", default=[])
     search_parser.add_argument("--source-type", action="append", default=[])
     search_parser.add_argument("--status", action="append", default=[])

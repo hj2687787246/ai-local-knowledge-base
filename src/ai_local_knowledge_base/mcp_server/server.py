@@ -16,6 +16,7 @@ from ai_local_knowledge_base.storage.text_safety import detect_prompt_injection_
 
 
 DEFAULT_KNOWLEDGE_ROOT = Path("D:/Develop/Knowledge/AI-KB")
+DEFAULT_CONTEXT_K = 20
 
 
 def search_kb_payload(
@@ -23,6 +24,7 @@ def search_kb_payload(
     query: str,
     top_k: int = 5,
     *,
+    context_k: int | None = None,
     filters: SearchFilters | None = None,
     query_type: str = "",
 ) -> dict[str, Any]:
@@ -31,41 +33,53 @@ def search_kb_payload(
     :param knowledge_root: Markdown 知识库根目录。
     :param query: 检索问题。
     :param top_k: 返回结果数量上限。
+    :param context_k: 给 Codex 的检索上下文总量；大于 top_k 时额外返回 supporting_results。
     :return: 结构化检索结果。
     """
 
-    results = search_kb(knowledge_root, query, top_k=top_k, filters=filters, query_type=query_type)
+    result_limit = max(top_k, 0)
+    context_limit = max(context_k if context_k is not None else DEFAULT_CONTEXT_K, result_limit)
+    context_results = search_kb(knowledge_root, query, top_k=context_limit, filters=filters, query_type=query_type)
+    primary_results = context_results[:result_limit]
+    supporting_results = context_results[result_limit:]
     return {
         "query": query,
-        "count": len(results),
-        "results": [
-            {
-                "relative_path": result.relative_path,
-                "title": result.title,
-                "excerpt": result.excerpt,
-                "source": result.source,
-                "source_url": result.source_url,
-                "source_path": result.source_path,
-                "source_type": result.source_type,
-                "updated_at": result.updated_at,
-                "confidence": result.confidence,
-                "status": result.status,
-                "freshness": result.freshness,
-                "score": result.score,
-                "rerank_score": result.rerank_score,
-                "tags": list(result.tags),
-                "matched_by": result.matched_by,
-                "retrieval_channels": list(result.retrieval_channels),
-                "safety_flags": list(result.safety_flags),
-                "index_status": result.index_status,
-                "page_type": result.page_type,
-            }
-            for result in results
-        ],
+        "count": len(primary_results),
+        "context_count": len(context_results),
+        "top_k": result_limit,
+        "context_k": context_limit,
+        "results": [_search_result_payload(result) for result in primary_results],
+        "supporting_results": [_search_result_payload(result) for result in supporting_results],
     }
 
 
-def read_card_payload(knowledge_root: Path | str, relative_path: str) -> dict[str, str]:
+def _search_result_payload(result: Any) -> dict[str, Any]:
+    """把 SearchResult 转成 MCP/CLI 稳定 JSON 字段。"""
+
+    return {
+        "relative_path": result.relative_path,
+        "title": result.title,
+        "excerpt": result.excerpt,
+        "source": result.source,
+        "source_url": result.source_url,
+        "source_path": result.source_path,
+        "source_type": result.source_type,
+        "updated_at": result.updated_at,
+        "confidence": result.confidence,
+        "status": result.status,
+        "freshness": result.freshness,
+        "score": result.score,
+        "rerank_score": result.rerank_score,
+        "tags": list(result.tags),
+        "matched_by": result.matched_by,
+        "retrieval_channels": list(result.retrieval_channels),
+        "safety_flags": list(result.safety_flags),
+        "index_status": result.index_status,
+        "page_type": result.page_type,
+    }
+
+
+def read_card_payload(knowledge_root: Path | str, relative_path: str) -> dict[str, Any]:
     """构造 `read_card` MCP 工具的结构化返回。
 
     :param knowledge_root: Markdown 知识库根目录。
@@ -232,6 +246,7 @@ def create_mcp_server(knowledge_root: Path | str | None = None) -> Any:
     def search_kb_tool(
         query: str,
         top_k: int = 5,
+        context_k: int = DEFAULT_CONTEXT_K,
         tags: list[str] | None = None,
         source_types: list[str] | None = None,
         statuses: list[str] | None = None,
@@ -250,10 +265,17 @@ def create_mcp_server(knowledge_root: Path | str | None = None) -> Any:
             min_confidence=min_confidence,
             path_prefixes=tuple(path_prefixes or []),
         )
-        return search_kb_payload(root, query, top_k=top_k, filters=filters, query_type=query_type)
+        return search_kb_payload(
+            root,
+            query,
+            top_k=top_k,
+            context_k=context_k,
+            filters=filters,
+            query_type=query_type,
+        )
 
     @mcp.tool()
-    def read_card_tool(relative_path: str) -> dict[str, str]:
+    def read_card_tool(relative_path: str) -> dict[str, Any]:
         """Read one local Markdown knowledge card by relative path."""
 
         return read_card_payload(root, relative_path)

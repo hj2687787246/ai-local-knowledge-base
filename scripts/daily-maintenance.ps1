@@ -7,8 +7,7 @@ param(
     [string]$Topic = "",
     [string[]]$Topics = @(),
     [string]$Date = (Get-Date -Format "yyyy-MM-dd"),
-    [string]$Python = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe",
-    [switch]$EmailDryRun,
+    [string]$Python = "D:\Develop\Projects\ai-local-knowledge-base\.venv\Scripts\python.exe",
     [string]$EvalPath = "eval/questions/kb-eval-seed.yaml",
     [string]$ReportPath = ""
 )
@@ -19,34 +18,11 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $RepoRoot
 
-function Import-EnvFromScopes {
-    param(
-        [string[]]$Names
-    )
-
-    foreach ($Name in $Names) {
-        if (-not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($Name, "Process"))) {
-            continue
-        }
-
-        $value = [Environment]::GetEnvironmentVariable($Name, "User")
-        if ([string]::IsNullOrWhiteSpace($value)) {
-            $value = [Environment]::GetEnvironmentVariable($Name, "Machine")
-        }
-        if (-not [string]::IsNullOrWhiteSpace($value)) {
-            # 只把已有系统环境变量注入当前进程，避免计划任务拿不到新设置的凭据名。
-            [Environment]::SetEnvironmentVariable($Name, $value, "Process")
-        }
-    }
-}
-
-Import-EnvFromScopes -Names @("AI_KB_SMTP_PASSWORD", "DASHSCOPE_API_KEY")
-
 function Get-DefaultCollectionTopics {
     return @(
         "ai application architecture",
         "llm api structured output streaming",
-        "rag evaluation hybrid retrieval rerank",
+        "rag evaluation fts retrieval rerank",
         "agent tool calling workflow memory",
         "mcp server resources tools",
         "langchain langgraph production",
@@ -124,7 +100,6 @@ $startedAt = (Get-Date).ToString("o")
 $steps = @()
 $paths = @{}
 $failedSources = @()
-$email = @{}
 $index = @{}
 $promotion = @{}
 $topicRuns = @()
@@ -207,7 +182,7 @@ function Write-DigestSourcesJson {
         "",
         "## 说明",
         "",
-        "- 本文件是多主题邮件摘要入口，具体主题日报和候选卡片见各 topic 目录。",
+        "- 本文件是多主题自动归档入口，具体主题日报和候选卡片见各 topic 目录。",
         "- 自动沉淀的卡片状态为 candidate，不等同于已审核长期知识。"
     )
     $lines | Set-Content -LiteralPath $dailyPath -Encoding UTF8
@@ -273,17 +248,6 @@ try {
     $paths.digest_sources_path = $digest.sources_path
     $paths.digest_daily_path = $digest.daily_path
 
-    $notifyArgs = @(
-        "-m", "ai_local_knowledge_base.cli",
-        "notify", "daily-email",
-        "--config", $Config,
-        "--sources-path", $digest.sources_path
-    )
-    if ($EmailDryRun) {
-        $notifyArgs += "--dry-run"
-    }
-    $email = Invoke-AiKbJsonCommand -Name "notify daily-email" -Arguments $notifyArgs -ContinueOnFailure
-
     if ($topicRuns.Count -eq 1) {
         $paths.daily_path = $topicRuns[0].paths.daily_path
         $paths.sources_path = $topicRuns[0].paths.sources_path
@@ -348,7 +312,6 @@ finally {
         steps = $steps
         paths = $paths
         failed_sources = $failedSources
-        email = $email
         index = $index
         promotion = $promotion
         cards = $cards

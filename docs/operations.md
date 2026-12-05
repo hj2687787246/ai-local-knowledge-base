@@ -25,7 +25,7 @@ configs/default.yaml
 
 ## 2. 索引
 
-重建 manifest、SQLite/FTS 和向量索引：
+重建 manifest 和 SQLite/FTS 索引：
 
 ```powershell
 & $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
@@ -37,19 +37,11 @@ configs/default.yaml
 document_count
 manifest_path
 sqlite.sqlite_path
-vector.vector_path
-vector.embedding_provider
 ```
 
 Markdown 修改后必须重建索引；如果索引缺失或过期，`search_kb` 会降级 Markdown 扫描并返回 `index_status`。
 
-默认配置优先使用 DashScope `text-embedding-v4` 生成 dense vector。真实 API Key 只从环境变量读取，不写入配置文件：
-
-```powershell
-$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
-```
-
-如果没有设置 `DASHSCOPE_API_KEY`，索引重建会按 `embedding_fallback_provider: local-token-v1` 退回本地词项向量；如果检索阶段 dense vector 查询失败，系统仍返回 SQLite/FTS 结果，只是本次不会带 `vector` 召回通道。
+当前检索验收路径不依赖向量索引或 embedding 服务；历史 `index/vector/vectors.json` 存在时会被忽略。
 
 ## 3. 检索
 
@@ -59,7 +51,8 @@ $env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 & $py -m ai_local_knowledge_base.cli search `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
   --query "dify rag agent" `
-  --top-k 3
+  --top-k 3 `
+  --context-k 20
 ```
 
 带 metadata filter：
@@ -116,9 +109,9 @@ safety_flags
 
 ```yaml
 collectors:
-  enabled_sources: github,arxiv,hn
-  official_rss:
-  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  enabled_sources: github,arxiv,hn,official
+  official_rss: https://www.langchain.com/blog/rss.xml,https://huggingface.co/blog/feed.xml,https://github.blog/changelog/feed/,https://developers.googleblog.com/feeds/posts/default
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation fts retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
   default_limit: 10
   timeout_seconds: 20
   rate_limit_seconds: 0
@@ -127,10 +120,18 @@ collectors:
 
 `collection_topics` 是每日维护默认轮转主题。它把知识库范围从 `agent rag` 扩到 AI 应用开发工程域，包括模型接入、提示词工程、上下文工程、AI Agent 驾驭工程、流式输出、结构化输出、RAG、Agent、MCP、评估、可观测性、部署、成本、安全和前端体验。
 
-如需加入官方文档 RSS/Atom，在配置中填写逗号分隔列表：
+默认官方源是一组小而稳的 RSS/Atom 入口，优先覆盖 AI 应用开发主线：
+
+- LangChain 官方博客：Agent / LangGraph / LangSmith / 生产实践。
+- Hugging Face 官方博客：模型、推理、评估和生态更新。
+- GitHub Changelog：Copilot、Actions、平台和开发工作流更新。
+- Google Developers Blog：Gemini、AI SDK 和开发者平台更新。
+
+如需替换或加入官方文档 RSS/Atom，在配置中填写逗号分隔列表；`enabled_sources` 中保留 `official` 时会自动展开为这些 URL：
 
 ```yaml
 collectors:
+  enabled_sources: github,arxiv,hn,official
   official_rss: https://example.com/rss,https://docs.example.com/feed.xml
 ```
 
@@ -156,15 +157,15 @@ final_score
 failed_sources
 ```
 
-排序按相关性、热度、新鲜度和来源可信度的综合分执行。低热度资料不会被删除，只会降权展示，并在邮件摘要中提示编码前核对来源。
+排序按相关性、热度、新鲜度和来源可信度的综合分执行。旧高热度资料会按发布时间衰减降权；同一 topic 之前日报已经出现过的 URL 会写入 `seen_in_recent_daily` 并降低排序分。低热度资料不会被删除，只会降权展示，并在日报和 sources JSON 中保留来源用于编码前复核。
 
-## 5. 邮件摘要
+## 5. 可选邮件摘要
 
-邮件摘要业务逻辑在 Python CLI 中，PowerShell 脚本只负责串联命令。真实 SMTP 密码只放在环境变量里，不写配置文件：
+默认每日维护闭环不发送邮件，只自动归档日报、sources JSON 和候选卡片。邮件摘要 CLI 保留为手动工具；真实 SMTP 密码只放在环境变量里，不写配置文件：
 
 ```yaml
 notifications:
-  email_enabled: true
+  email_enabled: false
   smtp_host: "smtp.qq.com"
   smtp_port: 587
   smtp_username: "1814518742@qq.com"
@@ -172,17 +173,17 @@ notifications:
   email_from: "1814518742@qq.com"
   email_to: "1814518742@qq.com"
   use_tls: true
-  dry_run: false
-  summarizer_enabled: true
-  summarizer_provider: "dashscope_chat"
+  dry_run: true
+  summarizer_enabled: false
+  summarizer_provider: "xiaomi_mimo_chat"
   summarizer_timeout_seconds: 180
   summarizer_top_k: 5
-  summarizer_model: "qwen-turbo"
-  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  summarizer_api_key_env: "DASHSCOPE_API_KEY"
+  summarizer_model: "mimo-v2.5-pro"
+  summarizer_api_base: "https://token-plan-cn.xiaomimimo.com/v1"
+  summarizer_api_key_env: "MIMO_API_KEY"
 ```
 
-启用 `dashscope_chat` 后，邮件会直接调用 Qwen / DashScope Chat 把英文来源整理成中文技术摘要；Qwen 超时、缺少 `DASHSCOPE_API_KEY` 或调用失败时不阻断邮件，会退回规则摘要。
+手动启用 `xiaomi_mimo_chat` 后，邮件会直接调用小米 MiMo 把英文来源整理成中文技术摘要；MiMo 超时、缺少 `MIMO_API_KEY` 或调用失败时不阻断邮件，会退回规则摘要。
 
 需要预览时仍可显式 dry-run：
 
@@ -203,7 +204,7 @@ notifications:
   -DryRun
 ```
 
-真实发送前只在本机环境变量里放密码：
+真实发送前需要显式开启邮件配置，并只在本机环境变量里放密码：
 
 ```powershell
 $env:AI_KB_SMTP_PASSWORD="<填你的 SMTP 密码>"
@@ -351,7 +352,6 @@ foreach topic in collection_topics:
   daily build
   promote daily-to-cards --confirmed
 write digest sources JSON: daily/ai-app-development/sources-<date>.json
-notify daily-email once for AI 应用开发
 index rebuild
 cards validate
 ops freshness-audit
@@ -359,6 +359,8 @@ eval run --top-k 5
 scan_control_chars.py
 ops write-run-record
 ```
+
+每日维护脚本不调用 `notify daily-email`，也不读取 SMTP 或模型摘要 API Key。`scan_control_chars.py` 是安全门禁，发现控制字符时仍应阻断或记录为 `completed_with_failures`，处理方式是清理命中文件后重跑维护脚本。
 
 临时只跑一个主题时再显式传：
 
@@ -406,7 +408,7 @@ schtasks /Create `
   /TN "AI-KB-Daily-Maintenance" `
   /SC DAILY `
   /ST 10:00 `
-  /TR "pwsh -ExecutionPolicy Bypass -File D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1"
+  /TR "`"C:\Users\26877\AppData\Local\Microsoft\WindowsApps\pwsh.exe`" -ExecutionPolicy Bypass -File `"D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1`""
 ```
 
 手动触发、查看、删除：
@@ -440,17 +442,16 @@ knowledge_root exists
 scheduled_task registered
 latest_run recent and completed
 collection_output item_count > 0
-email_delivery sent
-model_summary dashscope_chat
 eval_quality meets thresholds
 freshness_audit no blocking findings
 freshness_audit refresh candidates visible
 sqlite_schema current
 manifest fresh
-vector_index readable
 cards validate
 wiki validate and lint
 ```
+
+邮件检查只在 `notifications.email_enabled: true` 时出现；默认自动归档闭环不会检查或发送邮件。
 
 默认质量阈值：
 

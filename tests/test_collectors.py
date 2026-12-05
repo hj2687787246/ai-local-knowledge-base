@@ -101,6 +101,23 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(items[0].source_type, "official")
         self.assertEqual(items[0].url, "https://modelcontextprotocol.io/spec")
 
+    def test_parse_official_rss_items_uses_url_slug_when_title_is_empty(self) -> None:
+        xml = """<?xml version="1.0"?>
+        <rss><channel>
+          <item>
+            <title></title>
+            <link>https://www.langchain.com/blog/the-agent-development-lifecycle</link>
+            <pubDate>Thu, 21 May 2026 00:00:00 GMT</pubDate>
+            <description></description>
+          </item>
+        </channel></rss>
+        """
+
+        items = parse_rss_items(xml, topic="langchain langgraph production", fetched_at="2026-05-21T09:00:00+08:00")
+
+        self.assertEqual(items[0].title, "the agent development lifecycle")
+        self.assertIn("官方来源", items[0].summary_zh)
+
 
 if __name__ == "__main__":
     unittest.main()

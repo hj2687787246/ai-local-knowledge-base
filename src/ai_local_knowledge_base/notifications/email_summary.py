@@ -139,29 +139,35 @@ def build_daily_email_body(
     lines = [
         f"{topic} 技术日报 {date}",
         "",
-        "1. Qwen 中文总结",
+        "1. 模型中文总结",
     ]
     if model_summary.strip():
         lines.extend(
             [
                 model_summary.strip(),
                 "",
-                "2. 来源追溯",
+                "2. 今日覆盖总览",
+                *_coverage_summary_lines(sources_payload, sources_path),
+                "",
+                "3. 各主题 Top 3",
+                *_topic_top_lines(sources_payload, per_topic=3),
+                "",
+                "4. 来源追溯（全局 Top 5）",
                 *_source_trace_lines(top_items),
                 "",
-                "3. 已自动沉淀为候选知识卡片",
+                "5. 已自动沉淀为候选知识卡片",
                 *_card_candidate_lines(top_items, sources_path, sources_payload),
                 "",
-                "4. 本地落盘位置",
+                "6. 本地落盘位置",
                 *_local_path_lines(sources_path, date),
                 "",
-                "5. 失败来源",
+                "7. 失败来源",
                 *_failed_source_lines(failed_sources),
             ]
         )
         return "\n".join(lines).strip() + "\n"
     else:
-        lines.extend([f"Qwen 中文总结暂不可用（{summarizer_status}），以下为规则摘要。", ""])
+        lines.extend([f"模型中文总结暂不可用（{summarizer_status}），以下为规则摘要。", ""])
 
     lines.extend(
         [
@@ -177,25 +183,31 @@ def build_daily_email_body(
     lines.extend(
         [
             "",
-            "3. 技术点",
+            "3. 今日覆盖总览",
+            *_coverage_summary_lines(sources_payload, sources_path),
+            "",
+            "4. 各主题 Top 3",
+            *_topic_top_lines(sources_payload, per_topic=3),
+            "",
+            "5. 技术点（全局 Top 5）",
             *_topic_lines(top_items),
             "",
-            "4. 创新点",
+            "6. 创新点（全局 Top 5）",
             *_innovation_lines(top_items),
             "",
-            "5. 可借鉴实现",
+            "7. 可借鉴实现（全局 Top 5）",
             *_implementation_lines(top_items),
             "",
-            "6. 风险和不成熟点",
+            "8. 风险和不成熟点（全局 Top 5）",
             *_risk_lines(top_items),
             "",
-            "7. 已自动沉淀为候选知识卡片",
+            "9. 已自动沉淀为候选知识卡片",
             *_card_candidate_lines(top_items, sources_path, sources_payload),
             "",
-            "8. 本地落盘位置",
+            "10. 本地落盘位置",
             *_local_path_lines(sources_path, date),
             "",
-            "9. 失败来源",
+            "11. 失败来源",
             *_failed_source_lines(failed_sources),
         ]
     )
@@ -212,21 +224,21 @@ def _build_model_summary_if_enabled(
 ) -> tuple[str, str]:
     if not settings.summarizer_enabled:
         return "", "disabled"
-    if settings.summarizer_provider != "dashscope_chat":
+    if settings.summarizer_provider not in {"dashscope_chat", "xiaomi_mimo_chat"}:
         return "", f"unsupported_provider:{settings.summarizer_provider}"
     try:
-        summary = _summarize_with_dashscope_chat(
+        summary = _summarize_with_openai_compatible_chat(
             topic=topic,
             date=date,
             items=items,
             failed_sources=failed_sources,
             settings=settings,
         )
-        return summary, "dashscope_chat"
+        return summary, settings.summarizer_provider
     except Exception as exc:
         error = str(exc).replace("\r", " ").replace("\n", " ").strip()
         detail = f":{error[:160]}" if error else ""
-        return "", f"dashscope_chat_error:{exc.__class__.__name__}{detail}"
+        return "", f"{settings.summarizer_provider}_error:{exc.__class__.__name__}{detail}"
 
 
 def _build_summary_prompt(topic: str, date: str, items: list[SourceItem], failed_sources: list[object]) -> str:
@@ -259,7 +271,7 @@ def _build_summary_prompt(topic: str, date: str, items: list[SourceItem], failed
     )
 
 
-def _summarize_with_dashscope_chat(
+def _summarize_with_openai_compatible_chat(
     *,
     topic: str,
     date: str,
@@ -269,7 +281,7 @@ def _summarize_with_dashscope_chat(
 ) -> str:
     api_key = os.environ.get(settings.summarizer_api_key_env, "").strip()
     if not api_key:
-        raise RuntimeError("missing_dashscope_api_key")
+        raise RuntimeError(f"missing_{settings.summarizer_api_key_env}")
     ranked = sorted(items, key=lambda item: (-daily_final_score(item), item.title.lower()))
     prompt = _build_summary_prompt(topic, date, ranked[: max(settings.summarizer_top_k, 1)], failed_sources)
     payload: dict[str, object] = {
@@ -280,7 +292,7 @@ def _summarize_with_dashscope_chat(
         ],
         "temperature": 0.2,
     }
-    response = _post_dashscope_chat_json(
+    response = _post_openai_compatible_chat_json(
         f"{settings.summarizer_api_base.rstrip('/')}/chat/completions",
         {
             "Authorization": f"Bearer {api_key}",
@@ -291,20 +303,20 @@ def _summarize_with_dashscope_chat(
     )
     choices = response.get("choices")
     if not isinstance(choices, list) or not choices:
-        raise RuntimeError("dashscope_missing_choices")
+        raise RuntimeError("chat_missing_choices")
     first = choices[0]
     if not isinstance(first, dict):
-        raise RuntimeError("dashscope_invalid_choice")
+        raise RuntimeError("chat_invalid_choice")
     message = first.get("message")
     if not isinstance(message, dict):
-        raise RuntimeError("dashscope_missing_message")
+        raise RuntimeError("chat_missing_message")
     content = str(message.get("content", "")).strip()
     if not content:
-        raise RuntimeError("dashscope_empty_summary")
+        raise RuntimeError("chat_empty_summary")
     return content
 
 
-def _post_dashscope_chat_json(
+def _post_openai_compatible_chat_json(
     url: str,
     headers: dict[str, str],
     payload: dict[str, object],
@@ -321,13 +333,64 @@ def _post_dashscope_chat_json(
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"dashscope_http_{exc.code}:{detail[:200]}") from exc
+        raise RuntimeError(f"chat_http_{exc.code}:{detail[:200]}") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"dashscope_url_error:{exc.reason}") from exc
+        raise RuntimeError(f"chat_url_error:{exc.reason}") from exc
     decoded = json.loads(raw)
     if not isinstance(decoded, dict):
-        raise RuntimeError("dashscope_invalid_json")
+        raise RuntimeError("chat_invalid_json")
     return decoded
+
+
+def _coverage_summary_lines(sources_payload: dict[str, Any] | None, sources_path: Path | None) -> list[str]:
+    """生成邮件覆盖范围摘要，说明 Top 5 只是正文展开范围。"""
+    payload = sources_payload or {}
+    items = [item for item in list(payload.get("items", [])) if isinstance(item, dict)]
+    topic_runs = [run for run in list(payload.get("topic_runs", [])) if isinstance(run, dict)]
+    card_paths = list(payload.get("card_paths", []))
+    topics = {str(item.get("topic") or payload.get("topic") or "未标注") for item in items}
+    topic_count = len(topic_runs) or len(topics)
+    lines = [f"- 本次总览覆盖 {topic_count} 个主题、{len(items)} 条来源。"]
+    if card_paths:
+        lines.append(f"- 已自动沉淀 {len(card_paths)} 张候选知识卡片，状态为 candidate。")
+    lines.append("- 邮件正文只展开每个主题 Top 3 和全局 Top 5，完整清单以 sources JSON 为准。")
+    if sources_path is not None:
+        lines.append(f"- 完整 sources JSON：{sources_path}")
+    return lines
+
+
+def _topic_top_lines(sources_payload: dict[str, Any] | None, *, per_topic: int = 3) -> list[str]:
+    """按主题展示高分来源，避免多主题日报只看见全局 Top 5。"""
+    payload = sources_payload or {}
+    raw_items = [item for item in list(payload.get("items", [])) if isinstance(item, dict)]
+    if not raw_items:
+        return ["- 暂无。"]
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in raw_items:
+        topic = str(item.get("topic") or payload.get("topic") or "未标注")
+        grouped.setdefault(topic, []).append(item)
+
+    lines: list[str] = []
+    limit = max(per_topic, 1)
+    for topic in sorted(grouped):
+        items = sorted(grouped[topic], key=lambda item: (-_source_item_score(item), str(item.get("title", "")).lower()))
+        lines.append(f"- {topic}（{len(items)} 条）：")
+        for item in items[:limit]:
+            title = str(item.get("title") or "未命名来源")
+            source_type = str(item.get("source_type") or "unknown")
+            url = str(item.get("url") or "")
+            lines.append(f"  - {title} | {source_type} | {url}")
+    return lines
+
+
+def _source_item_score(item: dict[str, Any]) -> float:
+    """读取来源评分，兼容 daily sources 中的 final_score 和 score。"""
+    raw_score = item.get("final_score", item.get("score", 0.0))
+    try:
+        return float(raw_score)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _local_path_lines(sources_path: Path | None, date: str) -> list[str]:

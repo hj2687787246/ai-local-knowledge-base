@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import re
-import json
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
@@ -17,7 +16,6 @@ from ai_local_knowledge_base.storage.manifest import (
     scan_markdown_files,
 )
 from ai_local_knowledge_base.storage.manifest import _is_excluded
-from ai_local_knowledge_base.storage.embeddings import EmbeddingBackendError
 from ai_local_knowledge_base.storage.text_safety import detect_prompt_injection_flags
 
 
@@ -32,6 +30,49 @@ CONFIDENCE_WEIGHT = {"unknown": 0.0, "low": 0.05, "medium": 0.15, "high": 0.3}
 STATUS_WEIGHT = {"candidate": -0.2, "draft": 0.0, "unknown": 0.0, "approved": 0.2}
 SOURCE_TYPE_WEIGHT = {"official": 0.25, "project": 0.2, "decision": 0.18, "github": 0.1, "paper": 0.08, "hn": 0.02}
 FRESHNESS_WEIGHT = {"current": 0.15, "stable": 0.12, "check-before-implementation": 0.05, "unknown": 0.0, "stale": -0.5}
+RECENCY_SCORE_SCALE = 0.35
+RECENCY_WINDOW_DAYS = 90
+EXACT_IDENTIFIER_BONUS = 2.5
+GENERIC_IDENTIFIER_TOKENS = {
+    "agent",
+    "ai",
+    "api",
+    "app",
+    "base",
+    "candidate",
+    "card",
+    "cards",
+    "codex",
+    "daily",
+    "docs",
+    "eval",
+    "final",
+    "github",
+    "json",
+    "knowledge",
+    "local",
+    "mcp",
+    "rag",
+    "readme",
+    "source",
+    "sources",
+    "status",
+    "tool",
+    "wiki",
+}
+ENTITY_LOOKUP_INTENT_TOKENS = {
+    "candidate",
+    "github",
+    "project",
+    "repo",
+    "source",
+    "source_type",
+    "url",
+    "仓库",
+    "候选",
+    "来源",
+    "项目",
+}
 QUERY_TYPE_PAGE_WEIGHTS = {
     "architecture": {"architecture": 1.2, "decision": 0.8, "comparison": 0.7},
     "practice": {"practice": 1.0, "pitfall": 0.7, "runbook": 0.5},
@@ -249,7 +290,7 @@ class SearchResult:
     :param status: 卡片状态，例如 candidate、approved。
     :param freshness: 知识新鲜度。
     :param score: 简单词项命中分。
-    :param rerank_score: 混合检索重排分。
+    :param rerank_score: 全文召回后的 metadata/意图/新鲜度重排分。
     :param tags: frontmatter 中的标签。
     :param matched_by: 命中方式，例如 sqlite_fts 或 markdown_scan。
     :param retrieval_channels: 实际参与召回和排序的通道。
@@ -299,6 +340,7 @@ def search_kb(
 
     root = Path(knowledge_root).resolve()
     expanded_query = _expand_query(query)
+    query_tokens = _tokenize(query)
     tokens = _tokenize(expanded_query)
     if not tokens:
         return []
@@ -306,7 +348,6 @@ def search_kb(
     active_filters = filters or SearchFilters()
     index_status = _index_status(root)
     sqlite_path = _default_sqlite_path(root)
-    vector_path = _default_vector_path(root)
     if sqlite_path.is_file() and index_status == "fresh":
         from ai_local_knowledge_base.storage.sqlite_index import search_sqlite_index
 
@@ -341,56 +382,12 @@ def search_kb(
                     page_type=result.page_type,
                 ),
                 tokens,
+                identifier_tokens=query_tokens,
                 query_type=query_type,
             )
             for rank, result in enumerate(sqlite_rows, start=1)
         ]
         candidates = _merge_candidates(sqlite_results)
-
-        if vector_path.is_file():
-            from ai_local_knowledge_base.storage.vector_index import search_vector_index
-
-            try:
-                vector_results = search_vector_index(
-                    vector_path,
-                    expanded_query,
-                    top_k=candidate_pool_size,
-                    filters=active_filters,
-                )
-            except (EmbeddingBackendError, OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
-                vector_results = []
-            for rank, vector_result in enumerate(vector_results, start=1):
-                vector_channel_score = _channel_score(rank, vector_result.score)
-                current = candidates.get(vector_result.relative_path)
-                if current is not None:
-                    candidates[vector_result.relative_path] = _with_rerank(
-                        _add_channel(
-                            current,
-                            "vector",
-                            current.score + vector_channel_score,
-                            matched_by="hybrid_rerank",
-                        ),
-                        tokens,
-                        query_type=query_type,
-                    )
-                    continue
-                path = (root / vector_result.relative_path).resolve()
-                if path.is_file():
-                    result = _with_rerank(
-                        _result_from_markdown(
-                            path,
-                            root,
-                            tokens,
-                            score=vector_channel_score,
-                            matched_by="vector",
-                            index_status=index_status,
-                            retrieval_channels=("vector",),
-                        ),
-                        tokens,
-                        query_type=query_type,
-                    )
-                    if _matches_filters(result, active_filters):
-                        candidates[vector_result.relative_path] = result
 
         return [
             result
@@ -412,7 +409,12 @@ def search_kb(
         score = _score(tokens, " ".join([result.title, " ".join(result.tags), read_card(root, result.relative_path)]).lower())
         if score <= 0:
             continue
-        result = _with_rerank(_replace_score(result, score), tokens, query_type=query_type)
+        result = _with_rerank(
+            _replace_score(result, score),
+            tokens,
+            identifier_tokens=query_tokens,
+            query_type=query_type,
+        )
         if not _matches_filters(result, active_filters):
             continue
         results.append(result)
@@ -528,13 +530,22 @@ def _replace_score(result: SearchResult, score: float) -> SearchResult:
     return _add_channel(result, result.matched_by, score, matched_by=result.matched_by)
 
 
-def _with_rerank(result: SearchResult, tokens: tuple[str, ...], *, query_type: str = "") -> SearchResult:
+def _with_rerank(
+    result: SearchResult,
+    tokens: tuple[str, ...],
+    *,
+    identifier_tokens: tuple[str, ...] | None = None,
+    query_type: str = "",
+) -> SearchResult:
+    exact_identifier_tokens = identifier_tokens if identifier_tokens is not None else tokens
     rerank_score = (
         result.score
         + _metadata_bonus(result)
         + _title_bonus(result.title, tokens)
+        + _exact_identifier_bonus(result, exact_identifier_tokens)
         + _path_intent_bonus(result.relative_path, tokens)
         + _query_type_bonus(result.page_type, query_type)
+        + _recency_bonus(result.updated_at)
     )
     return SearchResult(
         relative_path=result.relative_path,
@@ -571,6 +582,41 @@ def _metadata_bonus(result: SearchResult) -> float:
 def _title_bonus(title: str, tokens: tuple[str, ...]) -> float:
     lowered = title.lower()
     return sum(0.05 for token in tokens if token in lowered)
+
+
+def _exact_identifier_bonus(result: SearchResult, tokens: tuple[str, ...]) -> float:
+    """具体实体查询优先精确命中的卡片，避免被泛化治理资料的高频词淹没。"""
+
+    if not _has_entity_lookup_intent(tokens):
+        return 0.0
+    identifiers = _specific_identifier_tokens(tokens)
+    if not identifiers:
+        return 0.0
+    fields = " ".join(
+        [
+            result.title,
+            result.relative_path,
+            result.source_url,
+            result.source_path,
+            " ".join(result.tags),
+        ]
+    )
+    field_tokens = set(_tokenize(fields))
+    return sum(EXACT_IDENTIFIER_BONUS for token in identifiers if token in field_tokens)
+
+
+def _has_entity_lookup_intent(tokens: tuple[str, ...]) -> bool:
+    return bool(set(tokens).intersection(ENTITY_LOOKUP_INTENT_TOKENS))
+
+
+def _specific_identifier_tokens(tokens: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        token
+        for token in tokens
+        if re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,}", token)
+        and not token.isdigit()
+        and token not in GENERIC_IDENTIFIER_TOKENS
+    )
 
 
 def _path_intent_bonus(relative_path: str, tokens: tuple[str, ...]) -> float:
@@ -611,7 +657,7 @@ def _daily_topic_bonus(lowered_path: str, token_set: set[str]) -> float:
 
 
 def _sort_results(results: Sequence[SearchResult]) -> list[SearchResult]:
-    return sorted(results, key=lambda result: (-result.rerank_score, result.relative_path))
+    return sorted(results, key=lambda result: (-result.rerank_score, _sort_date(result.updated_at), result.relative_path))
 
 
 def _matches_filters(result: SearchResult, filters: SearchFilters) -> bool:
@@ -676,6 +722,36 @@ def _score(tokens: tuple[str, ...], haystack: str) -> float:
         if occurrences:
             score += 1.0 + min(occurrences, 5) * 0.1
     return score
+
+
+def _recency_bonus(updated_at: str) -> float:
+    """按更新时间给轻量加权，只在相关性接近时把新资料排前。"""
+
+    parsed = _parse_date_prefix(updated_at)
+    if parsed is None:
+        return 0.0
+    today = datetime.now(timezone.utc).date()
+    age_days = max((today - parsed).days, 0)
+    if age_days >= RECENCY_WINDOW_DAYS:
+        return 0.0
+    return (1.0 - (age_days / RECENCY_WINDOW_DAYS)) * RECENCY_SCORE_SCALE
+
+
+def _sort_date(updated_at: str) -> int:
+    parsed = _parse_date_prefix(updated_at)
+    return -parsed.toordinal() if parsed is not None else 0
+
+
+def _parse_date_prefix(value: str) -> datetime.date | None:
+    raw = value.strip()
+    match = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})", raw)
+    if match is None:
+        return None
+    try:
+        year, month, day = (int(part) for part in match.groups())
+        return datetime(year, month, day).date()
+    except ValueError:
+        return None
 
 
 def _split_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -779,10 +855,6 @@ def _default_sqlite_path(root: Path) -> Path:
 
 def _default_manifest_path(root: Path) -> Path:
     return root / "index" / "manifests" / "manifest.json"
-
-
-def _default_vector_path(root: Path) -> Path:
-    return root / "index" / "vector" / "vectors.json"
 
 
 def _index_status(root: Path) -> str:

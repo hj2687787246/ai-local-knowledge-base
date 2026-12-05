@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from xml.etree import ElementTree
+from urllib.parse import urlparse
 
 from ai_local_knowledge_base.collectors.daily import SourceItem
 from ai_local_knowledge_base.collectors.http import fetch_text
@@ -40,8 +41,8 @@ def parse_rss_items(payload_text: str, *, topic: str, fetched_at: str) -> list[S
     root = ElementTree.fromstring(payload_text)
     items: list[SourceItem] = []
     for item in root.findall(".//item"):
-        title = _child_text(item, "title")
         link = _child_text(item, "link")
+        title = _title_or_link_slug(_child_text(item, "title"), link)
         description = _child_text(item, "description")
         items.append(
             SourceItem(
@@ -71,9 +72,10 @@ def parse_rss_items(payload_text: str, *, topic: str, fetched_at: str) -> list[S
         link_node = entry.find("atom:link", namespace)
         if link_node is not None:
             link = link_node.attrib.get("href", "")
+        title = _title_or_link_slug(_child_text_ns(entry, "title", namespace), link)
         items.append(
             SourceItem(
-                title=_child_text_ns(entry, "title", namespace),
+                title=title,
                 url=link,
                 source_type="official",
                 published_at=_child_text_ns(entry, "updated", namespace),
@@ -86,7 +88,7 @@ def parse_rss_items(payload_text: str, *, topic: str, fetched_at: str) -> list[S
                 popularity_signals={
                     "source_type": "official",
                     "updated_at": _child_text_ns(entry, "updated", namespace),
-                    "title_relevance": _text_relevance(_child_text_ns(entry, "title", namespace), topic),
+                    "title_relevance": _text_relevance(title, topic),
                 },
             )
         )
@@ -114,6 +116,14 @@ def _text_relevance(text: str, topic: str) -> float:
     lowered = text.lower()
     matched = sum(1 for word in words if word in lowered)
     return round(matched / len(words), 4)
+
+
+def _title_or_link_slug(title: str, link: str) -> str:
+    cleaned = title.strip()
+    if cleaned:
+        return cleaned
+    slug = urlparse(link).path.rstrip("/").split("/")[-1]
+    return slug.replace("-", " ").replace("_", " ").strip() or link
 
 
 def _now() -> str:

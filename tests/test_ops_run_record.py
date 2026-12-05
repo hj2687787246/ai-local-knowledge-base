@@ -41,6 +41,7 @@ class OpsRunRecordTests(unittest.TestCase):
             self.assertEqual(record["topics"], ["agent rag", "llm api streaming"])
             self.assertEqual(record["topic_runs"][0]["topic"], "llm api streaming")
             self.assertEqual(record["failed_sources"][0]["source"], "hn")
+            self.assertNotIn("email", record)
             self.assertIn("recorded_at", record)
 
     def test_ops_write_run_record_cli_accepts_payload_json(self) -> None:

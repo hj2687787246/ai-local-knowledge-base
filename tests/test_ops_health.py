@@ -15,7 +15,6 @@ from ai_local_knowledge_base.ops.health import _check_scheduled_task
 from ai_local_knowledge_base.ops.run_record import write_run_record
 from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
-from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 
 
 class OpsHealthTests(unittest.TestCase):
@@ -61,7 +60,7 @@ class OpsHealthTests(unittest.TestCase):
                         {"name": "daily build: ops health", "status": "completed", "payload": {"item_count": 3}},
                         {"name": "index rebuild", "status": "completed"},
                     ],
-                    "email": {"status": "sent", "summarizer_status": "dashscope_chat"},
+                    "email": {"status": "sent", "summarizer_status": "xiaomi_mimo_chat"},
                     "eval": _passing_eval_report(),
                 },
             )
@@ -84,7 +83,7 @@ class OpsHealthTests(unittest.TestCase):
             self.assertEqual(payload["status"], "healthy")
             self.assertEqual(payload["checks"]["sqlite_schema"]["status"], "ok")
             self.assertEqual(payload["checks"]["manifest"]["status"], "ok")
-            self.assertEqual(payload["checks"]["vector_index"]["status"], "ok")
+            self.assertNotIn("vector_index", payload["checks"])
             self.assertEqual(payload["checks"]["latest_run"]["status"], "ok")
             self.assertEqual(payload["checks"]["collection_output"]["status"], "ok")
             self.assertEqual(payload["checks"]["email_delivery"]["status"], "ok")
@@ -147,7 +146,7 @@ class OpsHealthTests(unittest.TestCase):
                         {"name": "daily build: ops health", "status": "completed", "payload": {"item_count": 3}},
                         {"name": "index rebuild", "status": "completed"},
                     ],
-                    "email": {"status": "sent", "summarizer_status": "dashscope_chat"},
+                    "email": {"status": "sent", "summarizer_status": "xiaomi_mimo_chat"},
                     "eval": eval_report,
                 },
             )
@@ -190,7 +189,7 @@ class OpsHealthTests(unittest.TestCase):
                         {"name": "daily build: ops health", "status": "completed", "payload": {"item_count": 3}},
                         {"name": "index rebuild", "status": "completed"},
                     ],
-                    "email": {"status": "sent", "summarizer_status": "dashscope_chat"},
+                    "email": {"status": "sent", "summarizer_status": "xiaomi_mimo_chat"},
                     "eval": _passing_eval_report(),
                 },
             )
@@ -228,7 +227,7 @@ class OpsHealthTests(unittest.TestCase):
                         {"name": "daily build: ops health", "status": "completed", "payload": {"item_count": 0}},
                         {"name": "index rebuild", "status": "completed"},
                     ],
-                    "email": {"status": "dry_run", "summarizer_status": "dashscope_chat_error:RuntimeError"},
+                    "email": {"status": "dry_run", "summarizer_status": "xiaomi_mimo_chat_error:RuntimeError"},
                     "eval": _passing_eval_report(),
                 },
             )
@@ -251,6 +250,44 @@ class OpsHealthTests(unittest.TestCase):
             self.assertEqual(payload["checks"]["collection_output"]["status"], "fail")
             self.assertEqual(payload["checks"]["email_delivery"]["status"], "fail")
             self.assertEqual(payload["checks"]["model_summary"]["status"], "fail")
+
+    def test_ops_health_omits_email_checks_when_notifications_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            config_path = _write_config(Path(temp_dir), root, email_enabled=False, summarizer_enabled=False)
+            _write_valid_card(root)
+            _rebuild_indexes(root)
+            write_run_record(
+                root,
+                date="2026-05-03",
+                payload={
+                    "status": "completed",
+                    "recorded_at": "2026-05-03T09:58:00+08:00",
+                    "steps": [
+                        {"name": "daily build: ops health", "status": "completed", "payload": {"item_count": 3}},
+                        {"name": "index rebuild", "status": "completed"},
+                    ],
+                    "eval": _passing_eval_report(),
+                },
+            )
+
+            with redirect_stdout(StringIO()) as stdout:
+                exit_code = main(
+                    [
+                        "ops",
+                        "status",
+                        "--config",
+                        str(config_path),
+                        "--now",
+                        "2026-05-03T10:00:00+08:00",
+                        "--skip-scheduled-task",
+                    ]
+                )
+
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(exit_code, 0)
+            self.assertNotIn("email_delivery", payload["health"])
+            self.assertNotIn("model_summary", payload["health"])
 
     def test_ops_status_reports_latest_run_without_failing_process(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -280,6 +317,7 @@ class OpsHealthTests(unittest.TestCase):
             payload = json.loads(stdout.getvalue())
             self.assertEqual(exit_code, 0)
             self.assertEqual(payload["latest_run"]["date"], "2026-05-03")
+            self.assertNotIn("email", payload["latest_run"])
             self.assertIn("health", payload)
 
 
@@ -331,7 +369,13 @@ def _write_expired_high_change_card(root: Path) -> None:
     )
 
 
-def _write_config(temp_root: Path, knowledge_root: Path) -> Path:
+def _write_config(
+    temp_root: Path,
+    knowledge_root: Path,
+    *,
+    email_enabled: bool = True,
+    summarizer_enabled: bool = True,
+) -> Path:
     config_path = temp_root / "config.yaml"
     config_path.write_text(
         "\n".join(
@@ -341,22 +385,14 @@ def _write_config(temp_root: Path, knowledge_root: Path) -> Path:
                 "index:",
                 f'  manifest_dir: "{(knowledge_root / "index" / "manifests").as_posix()}"',
                 f'  sqlite_dir: "{(knowledge_root / "index" / "sqlite").as_posix()}"',
-                f'  vector_dir: "{(knowledge_root / "index" / "vector").as_posix()}"',
                 '  chunker_version: "markdown-aware-v1"',
-                '  embedding_provider: "local-token-v1"',
-                '  embedding_model: "local-token-v1"',
-                "  embedding_dimension: 0",
-                '  embedding_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"',
-                '  embedding_api_key_env: "DASHSCOPE_API_KEY"',
-                "  embedding_batch_size: 10",
-                '  embedding_fallback_provider: "local-token-v1"',
                 "",
                 "retrieval:",
                 "  top_k: 5",
+                "  context_k: 20",
                 "  require_source: true",
                 "  require_updated_at: true",
                 "  rerank_enabled: true",
-                "  vector_weight: 0.35",
                 "",
                 "collectors:",
                 "  enabled_sources: github",
@@ -368,7 +404,7 @@ def _write_config(temp_root: Path, knowledge_root: Path) -> Path:
                 "  continue_on_failure: true",
                 "",
                 "notifications:",
-                "  email_enabled: true",
+                f"  email_enabled: {str(email_enabled).lower()}",
                 '  smtp_host: ""',
                 "  smtp_port: 587",
                 '  smtp_username: ""',
@@ -377,8 +413,8 @@ def _write_config(temp_root: Path, knowledge_root: Path) -> Path:
                 '  email_to: ""',
                 "  use_tls: true",
                 "  dry_run: true",
-                "  summarizer_enabled: true",
-                '  summarizer_provider: "dashscope_chat"',
+                f"  summarizer_enabled: {str(summarizer_enabled).lower()}",
+                '  summarizer_provider: "xiaomi_mimo_chat"',
                 "",
                 "exclude_patterns:",
                 '  - ".git/**"',
@@ -408,11 +444,9 @@ def _rebuild_indexes(root: Path) -> None:
         files,
         root,
         chunker_version="markdown-aware-v1",
-        embedding_model="local-token-v1",
     )
     save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
     rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
-    rebuild_vector_index(root, root / "index" / "vector" / "vectors.json", embedding_model="local-token-v1")
 
 
 if __name__ == "__main__":

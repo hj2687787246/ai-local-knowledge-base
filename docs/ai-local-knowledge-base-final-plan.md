@@ -16,7 +16,7 @@
 |---|---|
 | `llm-api` | OpenAI、Qwen、Anthropic、Gemini、模型适配、fallback、限流、重试 |
 | `llm-app-capability` | 流式输出、SSE、WebSocket、结构化输出、Function Calling、Tool Calling |
-| `rag` | 切块、索引、混合检索、RRF、rerank、引用、幻觉控制、评估 |
+| `rag` | 切块、索引、全文检索、metadata filter、rerank、引用、幻觉控制、评估 |
 | `agent` | ReAct、工作流 Agent、Memory、工具权限、多步骤任务、多智能体 |
 | `mcp` | tools/resources、stdio/HTTP、权限边界、Codex 接入 |
 | `orchestration` | LangGraph、工作流编排、状态机、失败恢复 |
@@ -48,7 +48,7 @@
    AI 写代码前先查本地知识库；只有当本地资料过期、不足或涉及高变化事实时，再调用外部搜索或官方文档工具。
 
 2. Markdown 是主存储，索引只是加速层。
-   所有沉淀知识以 Markdown 保存，方便人直接阅读、修改、版本管理和迁移。SQLite、向量库、全文索引只作为派生索引，可随时重建。
+   所有沉淀知识以 Markdown 保存，方便人直接阅读、修改、版本管理和迁移。SQLite/FTS 和 manifest 只作为派生索引，可随时重建。
 
 3. 先复用开源底座，不从底层造轮子。
    检索、MCP、网页抓取、文档切块、rerank 等能力优先复用已有项目或成熟库。自研部分只覆盖个人工作流、质量评分、知识卡片模板、编码前规则和本地目录规范。
@@ -59,8 +59,8 @@
 5. 每条重要知识保留来源和更新时间。
    知识库必须能回答“这条结论从哪里来、什么时候更新、是否可能过期”。
 
-6. RAG 采用混合检索。
-   只用向量检索会漏掉 API 名、错误码、命令、类名。需要本地同义词 query expansion、全文搜索、关键词匹配、向量检索、RRF 融合和 rerank 组合。
+6. RAG 采用全文检索 + metadata filter + rerank。
+   工程知识有大量 API 名、错误码、命令、类名，当前主路径用本地同义词 query expansion、SQLite/FTS、候选池过量召回和 rerank 保证可审计召回。
 
 7. 编码前检索是工作流，不是可有可无的附加功能。
    在实现新功能、改框架、接 SDK、做架构方案前，AI 应先执行本地检索，并把引用到的资料摘要列入上下文。
@@ -71,8 +71,8 @@
 9. 指挥官是工作流大脑，知识库是上下文供应层。
    指挥官系统负责判断任务、控制上下文、验证结果和写回状态；本地知识库负责提供官方资料、历史项目经验、代码模式和踩坑记录。两者通过 MCP 或命令行工具连接，不把知识库本体塞进指挥官系统。
 
-10. Markdown 是主知识资产，向量库是派生索引。
-    本地知识库不是“只用 Markdown”或“只用向量库”的二选一。Markdown 保存可读、可改、可审计的原文和知识卡片；SQLite、全文索引、向量索引和 rerank 只负责加速检索，必须能从 Markdown 重新生成。
+10. Markdown 是主知识资产，SQLite/FTS 是当前派生索引。
+    Markdown 保存可读、可改、可审计的原文和知识卡片；SQLite/FTS、manifest 和 rerank 只负责加速检索与排序，必须能从 Markdown 重新生成。
 
 11. 复用必须可审计。
     AI 使用本地知识库、官方文档、历史项目代码或开源实现时，必须说明来源、采用点、调整点和未直接照搬的原因，不能只说“参考了资料”。
@@ -95,7 +95,7 @@
   原始来源 JSON、每日中文日报、知识卡片、项目经验、ADR/决策记录
         |
 本地检索层
-  Markdown-aware chunk、SQLite 元数据、全文搜索、向量检索、rerank
+  Markdown-aware chunk、SQLite 元数据、全文搜索、rerank
         |
 AI 使用层
   MCP 工具、Codex 编码前检索、Agent 查询、人工命令行查询
@@ -116,7 +116,7 @@ D:\Develop\Knowledge\AI-KB
   daily\
     ai-application-architecture\
     llm-api-structured-output-streaming\
-    rag-evaluation-hybrid-retrieval-rerank\
+    rag-evaluation-fts-retrieval-rerank\
     agent-tool-calling-workflow-memory\
     mcp-server-resources-tools\
 
@@ -155,7 +155,6 @@ D:\Develop\Knowledge\AI-KB
 
   index\
     sqlite\
-    vector\
     manifests\
 ```
 
@@ -189,9 +188,9 @@ D:\Develop\Knowledge\AI-KB
 实现、验证、说明资料来源
 ```
 
-### 4.2 Markdown、全文索引和向量库的分工
+### 4.2 Markdown、SQLite/FTS 和 manifest 的分工
 
-本项目不是单纯的 Markdown 知识库，也不是单纯的向量知识库，而是“Markdown 主存储 + 混合检索索引”。
+本项目不是单纯的 Markdown 文件夹，而是“Markdown 主存储 + SQLite/FTS 派生索引 + metadata/rerank”。
 
 ```text
 Markdown 原文
@@ -203,14 +202,11 @@ SQLite 元数据
 全文索引 / BM25
   负责：API 名、函数名、错误码、命令、路径、配置项等精确检索
 
-向量索引
-  负责：语义相似检索，发现表达不同但意思相近的资料
-
 rerank
   负责：结合用户问题和候选片段重新排序
 ```
 
-索引必须是派生物：embedding 模型、切块策略、全文索引或向量库更换时，可以从 Markdown 和 metadata 重新构建。
+索引必须是派生物：切块策略、全文索引或 schema 更换时，可以从 Markdown 和 metadata 重新构建。
 
 ### 4.3 Codex 复用资料时的强制说明
 
@@ -228,9 +224,9 @@ rerank
 本次参考资料：
 
 1. 本地知识卡片
-   来源：D:\Develop\Knowledge\AI-KB\cards\rag\hybrid-search.md
-   采用：BM25 + 向量检索 + rerank 的分层检索思路。
-   调整：当前项目已有 metadata filter，因此只复用分层思路，不重写索引层。
+   来源：D:\Develop\Knowledge\AI-KB\cards\rag\fts-search.md
+   采用：BM25/FTS + metadata filter + rerank 的分层检索思路。
+   调整：当前项目以 SQLite/FTS 为验收主路径，不引入向量主链。
 
 2. 官方文档
    来源：https://...
@@ -252,7 +248,7 @@ rerank
 
 系统执行：
 
-1. 解析主题：`ai application architecture`、`llm api structured output streaming`、`rag evaluation hybrid retrieval rerank` 等配置主题。
+1. 解析主题：`ai application architecture`、`llm api structured output streaming`、`rag evaluation fts retrieval rerank` 等配置主题。
 2. 自动扩展关键词：`LLM API`、`SSE`、`structured output`、`agent tool calling`、`MCP resources`、`RAG evaluation`、`LangSmith tracing` 等。
 3. 搜 GitHub、官方 changelog、arXiv、HN、技术博客，X 作为可选补充源
 4. 去重、评分、按可信度排序
@@ -281,7 +277,7 @@ Windows 任务计划程序或 Docker 定时器每天执行：
 
 ```yaml
 collectors:
-  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,llm api structured output streaming,rag evaluation fts retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
 ```
 
 ### 5.3 从日报沉淀知识卡片
@@ -324,7 +320,7 @@ AI 不应直接开写，而是先执行：
 
 ```text
 read_project_rules()
-search_kb("local rag mcp markdown hybrid search")
+search_kb("local rag mcp markdown fts search")
 search_kb("Agent 项目 现有架构 RAG")
 search_kb("不要造轮子 复用方案")
 ```
@@ -334,7 +330,7 @@ search_kb("不要造轮子 复用方案")
 ```text
 我查到本地知识库里有三类相关资料：
 1. mcp-local-rag 更适合作为 Codex 接入层
-2. knowledge-rag 的 hybrid search + rerank 思路可复用
+2. knowledge-rag 的 FTS + metadata rerank 思路可复用
 3. 当前 Agent 项目已有 xxx 目录，建议只加薄适配层
 ```
 
@@ -350,7 +346,7 @@ search_kb("不要造轮子 复用方案")
 
 - 本地优先知识库。
 - 把研究资料沉淀成持久 Markdown wiki。
-- 混合搜索、知识图谱、自动化更新。
+- 全文搜索、知识图谱、自动化更新。
 - 面向 Codex、OpenClaw、Claude Code 等 AI 工具提供上下文。
 
 适合借鉴：
@@ -389,7 +385,7 @@ search_kb("不要造轮子 复用方案")
 可复用思想：
 
 - Markdown-aware chunk。
-- BM25 + 向量检索 + rerank 的混合检索。
+- BM25/FTS + metadata filter + rerank 的检索主链。
 - 文件变化自动索引。
 - MCP 工具暴露。
 
@@ -562,11 +558,11 @@ search_kb("不要造轮子 复用方案")
 
 ### 8.2 为什么 Markdown 是主存储
 
-Markdown 可读、可改、可 diff、可 Git 管理，也方便 Obsidian 或普通编辑器打开。向量库和数据库一旦损坏可以重建，Markdown 不应依赖某个框架。
+Markdown 可读、可改、可 diff、可 Git 管理，也方便 Obsidian 或普通编辑器打开。SQLite/FTS 一旦损坏可以重建，Markdown 不应依赖某个框架。
 
-### 8.3 为什么要混合检索
+### 8.3 为什么当前主路径用全文检索
 
-工程知识里有大量精确符号：类名、函数名、错误码、命令、路径、配置项。向量检索擅长语义相似，但不擅长精确匹配。中文术语和英文技术词还需要本地同义词 query expansion 做桥接，例如“知识库”扩展到 `RAG / 检索增强生成 / retrieval-augmented-generation / knowledge base`。全文搜索 + 向量检索 + RRF 融合 + rerank 更适合编码场景。
+工程知识里有大量精确符号：类名、函数名、错误码、命令、路径、配置项。中文术语和英文技术词需要本地同义词 query expansion 做桥接，例如“知识库”扩展到 `RAG / 检索增强生成 / retrieval-augmented-generation / knowledge base`。当前验收主路径使用 SQLite/FTS + metadata filter + rerank，先保证 Codex 可验证、可解释、可复现。
 
 ### 8.4 为什么日报不能直接等于知识库
 
@@ -631,7 +627,7 @@ MCP 可以把本地知识库以标准工具暴露给多个 AI 客户端，避免
 
 - 监听 Markdown 变化。
 - 生成 chunk。
-- 更新 SQLite 元数据、全文索引和向量索引。
+- 更新 SQLite 元数据和全文索引。
 
 ### 9.7 MCP Server
 
@@ -741,17 +737,16 @@ rebuild_index(scope)
 
 1. 哪些 Markdown 已经入库。
 2. 哪些 Markdown 修改后还没有重新索引。
-3. 当前索引由哪个 embedding 模型、切块策略和索引版本生成。
+3. 当前索引由哪个切块策略和索引版本生成。
 
 建议维护 manifest：
 
 ```json
 {
-  "path": "cards/rag/hybrid-search.md",
+  "path": "cards/rag/fts-search.md",
   "sha256": "...",
   "indexed_at": "2026-04-30T20:00:00+08:00",
   "chunker_version": "markdown-aware-v1",
-  "embedding_model": "<embedding-model-id>",
   "index_status": "fresh|stale|failed"
 }
 ```
@@ -766,7 +761,7 @@ rebuild_index(scope)
 | X 风控 | 登录失效、账号限制 | X 后置为可选低频源，优先 API |
 | 知识库膨胀 | 检索质量下降 | 日报和卡片分层，定期归档 |
 | 旧文档误导 | 写出过时 API | 每条知识带更新时间和 freshness |
-| 只做向量检索 | 漏命令/API 名 | 混合检索 + rerank |
+| 只做语义相似检索 | 漏命令/API 名 | SQLite/FTS + metadata filter + rerank |
 | AI 引用无来源 | 难以验证 | MCP 返回来源路径和 URL |
 | 开源底座复杂 | 落地慢 | MVP 先轻量，后续替换底座 |
 | 版本不匹配 | 用了旧 API 或错误框架版本 | 卡片记录 applies_to，编码前核对当前项目依赖版本 |
@@ -786,7 +781,7 @@ rebuild_index(scope)
 高频更新层：日报、原始来源、官方 changelog
 中频更新层：官方文档摘录、开源项目笔记
 低频更新层：知识卡片、项目经验、架构决策
-派生更新层：SQLite、全文索引、向量索引、manifest
+派生更新层：SQLite、全文索引、manifest
 ```
 
 推荐规则：
@@ -943,7 +938,7 @@ must_not_include:
 
 ### 13.3 评估流程
 
-每次修改索引策略、embedding 模型、chunk 策略、rerank 逻辑、目录结构或 MCP 返回格式后，都要跑一次评估。
+每次修改索引策略、chunk 策略、rerank 逻辑、目录结构或 MCP 返回格式后，都要跑一次评估。
 
 推荐流程：
 
@@ -1023,7 +1018,7 @@ V2/V3 开始验证信息流输入和长期知识沉淀：
 - 每日采集、来源归档、知识卡片升级、编码前检索形成闭环。
 - 高变化 API 编码前能触发官方最新文档或可靠最新来源二次确认。
 - AI 在方案和最终回复中说明引用来源、采用点、调整点和未直接照搬原因。
-- 知识库能长期演化，不因为更换 Agent 壳、embedding 模型或索引实现而丢失核心资产。
+- 知识库能长期演化，不因为更换 Agent 壳或索引实现而丢失核心资产。
 
 ## 15. 后续增强
 
@@ -1047,7 +1042,7 @@ V2/V3 开始验证信息流输入和长期知识沉淀：
 
 ```text
 按最终形态设计，按阶段落地。
-主知识资产是 Markdown，检索能力由 SQLite/全文索引/向量索引/rerank 派生。
+主知识资产是 Markdown，检索能力由 SQLite/全文索引/rerank 派生。
 指挥官系统保持为工作流大脑，本地知识库作为外接知识供应层。
 Codex 复用任何知识库资料时，必须说明来源、采用点、调整点和未照搬原因。
 ```

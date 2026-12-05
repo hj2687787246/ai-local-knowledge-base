@@ -43,7 +43,7 @@ D:\Develop\Knowledge\AI-KB
 ```text
 src/ai_local_knowledge_base/
   mcp_server/   MCP 工具与 resources
-  indexer/      Markdown 切块、全文索引、向量索引、manifest
+  indexer/      Markdown 扫描、SQLite/FTS、manifest
   collectors/   GitHub、官方文档、arXiv、HN、网页、X 可选采集器
   retrieval/    search_kb、read_card、rerank、过滤和可信度处理
   storage/      文件、SQLite、manifest 读写
@@ -60,11 +60,11 @@ docs/           方案、边界、实现记录
 阶段只是内部施工节奏，不是交付终点。当前目标是完整本地工程知识库系统：
 
 1. Markdown 是主知识资产。
-2. SQLite/FTS、DashScope dense vector / 本地词项向量兜底和 rerank 是可重建派生层。
+2. SQLite/FTS、metadata filter、query expansion 和 rerank 是当前检索主路径。
 3. 检索结果携带 metadata filter、可信度、新鲜度、来源审计和安全标记。
 4. MCP tools/resources 提供统一接口，写入能力必须确认。
 5. GitHub、arXiv、HN、官方 RSS/Atom 采集器可配置、可限量、可失败降级。
-6. 日报、sources JSON、热度排序、邮件摘要、候选卡片和人工确认流程形成闭环。
+6. 日报、sources JSON、热度排序、候选卡片自动归档和人工确认流程形成闭环。
 7. 评估集覆盖召回、MRR、来源完整、过期知识、敏感泄露和 must_not_include。
 
 ## 当前能力
@@ -73,11 +73,11 @@ docs/           方案、边界、实现记录
 
 已具备的工程能力：
 
-1. 从 `configs/default.yaml` 加载知识库、manifest、SQLite、向量索引和检索配置。
-2. 从 Markdown 重建 manifest，并记录 `sha256`、`indexed_at`、`chunker_version`、`embedding_model`、`index_status`。
+1. 从 `configs/default.yaml` 加载知识库、manifest、SQLite 和检索配置。
+2. 从 Markdown 重建 manifest，并记录 `sha256`、`indexed_at`、`chunker_version`、`index_status`。
 3. 默认排除 `.env`、真实凭据、密钥文件、构建产物、缓存目录和依赖目录。
-4. 重建 SQLite/FTS 派生索引和向量派生索引；默认配置优先使用 DashScope `text-embedding-v4`，缺少 `DASHSCOPE_API_KEY` 时退回 `local-token-v1`。
-5. `search_kb` 使用混合检索链路：本地同义词 query expansion、SQLite/FTS、SQLite 表内 CJK 兜底、向量召回、metadata filter、RRF 融合、轻量 rerank、Markdown 降级；metadata filter 在候选截断前执行，dense vector 查询失败时不会拖垮主检索链路。
+4. 重建 SQLite/FTS 派生索引；当前验收路径不依赖向量索引或 embedding 服务。
+5. `search_kb` 使用全文检索链路：本地同义词 query expansion、SQLite/FTS、SQLite 表内 CJK 兜底、metadata filter、候选池过量召回、轻量 rerank、Markdown 降级；metadata filter 在候选截断前执行。
 6. 通过 CLI 或 MCP payload 执行 `search_kb`、`read_card`、`latest_daily`、`find_related_projects`、resources list 和权限查询；manifest 中的 resource URI 可被真实 MCP client 直接读取。
 7. `configs/default.yaml` 支持 `collectors.collection_topics`，每日维护默认按 AI 应用开发多主题轮转采集，而不是只跑 `agent rag`。
 8. 生成主题日报和 `sources-YYYY-MM-DD.json`，写入 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
@@ -86,22 +86,22 @@ docs/           方案、边界、实现记录
 11. 审计知识新鲜度：高变化技术资料超过时限、`stale + approved`、`stale + high confidence` 会进入机器门禁。
 12. 运行检索质量评估，覆盖 Top-K、MRR、来源完整率、敏感泄露、过期知识、must_not_include 和答案要点覆盖。
 13. 对提示注入短语返回 `safety_flags`，并声明检索内容是资料文本。
-14. 支持每日邮件摘要 dry-run/真实发送，SMTP 密码只从环境变量读取。
-15. 支持每日维护脚本串联多主题采集、候选卡片沉淀、单封总览邮件、索引、卡片校验、新鲜度审计、评估、安全扫描和 ops run record。
+14. 邮件摘要 CLI 保留为可选手动工具，默认每日维护闭环不发送邮件。
+15. 支持每日维护脚本串联多主题采集、候选卡片沉淀、总览归档、索引、卡片校验、新鲜度审计、评估、安全扫描和 ops run record。
 
 ## 常用命令
 
 ```powershell
 $env:PYTHONPATH="src"
-$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
-$py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+$py = "D:\Develop\Projects\ai-local-knowledge-base\.venv\Scripts\python.exe"
 
 & $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
 
 & $py -m ai_local_knowledge_base.cli search `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
   --query "dify rag agent" `
-  --top-k 3
+  --top-k 3 `
+  --context-k 20
 
 & $py -m ai_local_knowledge_base.cli search `
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
@@ -123,7 +123,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 
 & $py -m ai_local_knowledge_base.cli notify daily-email `
   --config configs/default.yaml `
-  --sources-path "D:\Develop\Knowledge\AI-KB\daily\agent-rag\sources-2026-04-30.json" `
+  --sources-path "D:\Develop\Knowledge\AI-KB\daily\ai-app-development\sources-2026-05-03.json" `
   --dry-run
 
 & $py -m ai_local_knowledge_base.cli promote daily-to-cards `
@@ -178,21 +178,32 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 
 ## 成熟化验证快照
 
+2026-05-30 已将当前检索验收路径重构为 FTS 主链路：
+
+- `index rebuild` 只重建 manifest 和 SQLite/FTS，不再产出 `vector` 统计或 `vectors.json`。
+- `search_kb` 在 SQLite fresh 时只使用 `sqlite_fts` / `sqlite_scan`，即使历史 `index/vector/vectors.json` 存在也不会进入 `vector` 或 `hybrid_rerank` 通道。
+- `configs/default.yaml` 移除 `vector_dir`、embedding 和 `vector_weight` 配置，新增 `retrieval.context_k: 20`。
+- MCP/CLI 区分 `top_k` 主结果和 `context_k` 总上下文，默认给 Codex 返回更多 `supporting_results`，不再把 `top_k=5` 当成可见世界上限。
+- `ops health` 不再检查 `vector_index`，当前门禁为 knowledge root、计划任务、运行记录、采集、评估、新鲜度、SQLite schema、manifest、cards、wiki；邮件和模型总结在默认配置中关闭。
+- 当前验证：`ruff check .` 通过、源码编译 `compiled 34 files`、全量测试 `Ran 113 tests ... OK`。
+- 真实 AI-KB 重建：`document_count: 3708`，输出只有 `manifest_path` 和 `sqlite`；`D:\Develop\Knowledge\AI-KB\index\vector` 已不存在。
+- 真实 search smoke：`top_k=5`、`context_k=20`、`context_count=20`、`supporting_count=15`、`channels=sqlite_scan`、`index_status=fresh`。
+
 2026-04-30 已继续推进最终运行闭环并重新验证：
 
 - 源码编译：`compiled 32 files`
 - 全量测试：`Ran 82 tests ... OK`
-- 真实 AI-KB 索引重建：`document_count: 59`，向量索引使用 `embedding_provider: dashscope`
-- `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: hybrid_rerank`、`retrieval_channels: sqlite_fts, vector`、`index_status: fresh`
+- 真实 AI-KB 索引重建：`document_count: 59`
+- `dify rag agent` + `source_type=github` + `min_confidence=medium` 搜索：`candidate-langgenius-dify.md` 返回 `https://github.com/langgenius/dify`，并显示 `matched_by: sqlite_fts`、`retrieval_channels: sqlite_fts`、`index_status: fresh`
 - MCP stdio resources：manifest 中 `kb://card/README.md` 可读，嵌套路径使用 `kb://card/cards%2Fresource.md` 编码后可读。
 - MCP stdio search：`search_kb_tool` 支持 `tags/source_types/min_confidence` 等 metadata filter 参数。
-- `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，支持配置 `official_rss`，单源失败会记录到 `failed_sources`。
+- `daily build --config configs/default.yaml`：CLI 进入 collectors pipeline，默认启用 GitHub、arXiv、HN 和一小组官方 RSS/Atom 源；单源失败会记录到 `failed_sources`。
 - 真实 `daily build`：`item_count: 30`，sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-- 邮件真实发送：`status: sent`、`dry_run: false`、`recipient_count: 1`，SMTP 密码只从 `AI_KB_SMTP_PASSWORD` 读取；邮件正文会直接调用 Qwen / DashScope Chat 生成中文技术摘要，失败时退回规则摘要。多主题每日维护只发一封 `AI 应用开发` 总览邮件，避免每个主题单独发信。
+- 邮件真实发送曾验证可用，但当前默认运行闭环不再发送邮件；自动维护只写日报、sources JSON、候选卡片、总览归档、索引、评估和 run record。
 - 自动沉淀：每日维护脚本会在采集后执行 `promote daily-to-cards --confirmed`，把来源自动写入 `D:\Develop\Knowledge\AI-KB\cards\agent-rag\`，默认状态 `candidate`。
 - 每日维护脚本：`scripts/daily-maintenance.ps1` 写入 `D:\Develop\Knowledge\AI-KB\ops\runs\2026-04-30.json`，状态 `completed`。
 - Windows 计划任务：`AI-KB-Daily-Maintenance` 已创建，状态 `Ready`，每天北京时间 10:00 运行。
-- `enabled_sources: official` 会展开为配置的 `official_rss`，避免裸 `official` 造成无 collector 失败。
+- `enabled_sources: official` 会展开为默认官方源：LangChain、Hugging Face、GitHub Changelog 和 Google Developers Blog，避免裸 `official` 造成无 collector 失败。
 - `promote daily-to-cards`：无 `--confirmed` 返回 `status=blocked` 且不写文件，有 `--confirmed` 才写候选卡片。
 - 临时移走 SQLite 索引后的搜索：返回 `matched_by: markdown_scan`、`index_status: missing`
 - `latest-daily --days 3`：实际返回 1 篇日报，`count: 1`
@@ -218,34 +229,6 @@ D:\Develop\Knowledge\AI-KB\ops\runs\
 
 当前采集器主要保存来源元数据、评分、热度信号和 URL；完整网页正文未作为 raw snapshot 落盘。
 
-## 向量模型
-
-默认配置使用千问 / DashScope OpenAI compatible embeddings：
-
-```yaml
-index:
-  embedding_provider: "dashscope"
-  embedding_model: "text-embedding-v4"
-  embedding_dimension: 1024
-  embedding_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  embedding_api_key_env: "DASHSCOPE_API_KEY"
-  embedding_fallback_provider: "local-token-v1"
-```
-
-真实 API Key 只放在本机环境变量，不写入仓库：
-
-```powershell
-$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
-```
-
-如果定时任务需要长期使用，可写到用户级环境变量后重新打开终端：
-
-```powershell
-[Environment]::SetEnvironmentVariable("DASHSCOPE_API_KEY", "<填你的千问 API Key>", "User")
-```
-
-DashScope 单条 embedding 输入会在请求边界截断到 8192 字符，避免某篇长 Markdown 触发 400 后导致整轮向量索引降级。
-
 ## MCP
 
 安装可选依赖后启动 stdio MCP Server：
@@ -253,14 +236,13 @@ DashScope 单条 embedding 输入会在请求边界截断到 8192 字符，避�
 ```powershell
 $env:PYTHONPATH="src"
 $env:AI_KB_ROOT="D:\Develop\Knowledge\AI-KB"
-$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $py -m ai_local_knowledge_base.mcp_server.server
 ```
 
 默认只读工具：
 
-- `search_kb_tool(query, top_k=5, tags=[], source_types=[], statuses=[], freshness=[], min_confidence="", path_prefixes=[])`
+- `search_kb_tool(query, top_k=5, context_k=20, tags=[], source_types=[], statuses=[], freshness=[], min_confidence="", path_prefixes=[])`
 - `read_card_tool(relative_path)`
 - `latest_daily_tool(topic, days=7)`
 - `find_related_projects_tool(topic, top_k=5)`

@@ -61,7 +61,7 @@
     - "decisions/2026-04-30-local-kb-architecture.md"
   expected_answer_points:
     - "Markdown 是主知识资产"
-    - "SQLite、全文索引、向量索引和 rerank 都是派生层"
+    - "SQLite、全文索引和 rerank 都是派生层"
     - "可以重建"
 
 - id: kb-eval-007
@@ -133,8 +133,9 @@
 - id: kb-eval-014
   query: "agent rag 日报里 GitHub HN arxiv 来源失败如何处理？"
   expected_paths:
-    - "daily/agent-rag/2026-04-30.md"
     - "ai-local-knowledge-base-final-plan.md"
+  expected_path_prefixes:
+    - "daily/"
   expected_answer_points:
     - "日报是候选素材"
     - "单源失败不阻断"
@@ -142,9 +143,8 @@
 - id: kb-eval-015
   query: "候选知识卡片 status candidate 编码前应该怎么使用？"
   expected_paths:
-    - "cards/agent-rag/candidate-langgenius-dify.md"
-    - "cards/agent-rag/candidate-grappe501-reddirt.md"
     - "templates/knowledge-card-template.md"
+    - "ai-local-knowledge-base-final-plan.md"
   expected_answer_points:
     - "status: candidate"
     - "入库前需要人工或主控 AI 复核"

@@ -71,6 +71,34 @@ class FinalSystemCliTests(unittest.TestCase):
             self.assertEqual(payload["count"], 1)
             self.assertEqual(payload["results"][0]["relative_path"], "cards/official.md")
 
+    def test_search_cli_returns_more_candidates_for_codex_context(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            for index in range(6):
+                (root / "cards" / f"context-{index}.md").write_text(
+                    f"# Context {index}\n\nCodex candidate context retrieval MCP resource evidence.\n",
+                    encoding="utf-8",
+                )
+
+            payload = _run_json(
+                [
+                    "search",
+                    "--knowledge-root",
+                    str(root),
+                    "--query",
+                    "Codex candidate context",
+                    "--top-k",
+                    "2",
+                    "--context-k",
+                    "6",
+                ]
+            )
+
+            self.assertEqual(payload["count"], 2)
+            self.assertEqual(payload["context_count"], 6)
+            self.assertEqual(len(payload["supporting_results"]), 4)
+
     def test_cards_validate_cli_reports_schema_errors(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"

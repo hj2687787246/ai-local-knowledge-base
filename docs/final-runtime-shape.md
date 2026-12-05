@@ -14,7 +14,7 @@
 每日采集与热度排序
         |
         v
-日报 + sources JSON + 邮件摘要
+日报 + sources JSON + 候选卡片自动归档
         |
         v
 人工确认后升级候选知识卡片
@@ -23,7 +23,7 @@
 Markdown 主知识资产
         |
         v
-manifest / SQLite FTS / DashScope vector 派生索引
+manifest / SQLite FTS 派生索引
         |
         v
 MCP stdio 检索
@@ -45,7 +45,7 @@ Codex / 指挥官 / 其他 AI 编码助手
 3. Prompt Engineering：提示词结构、few-shot 正反例、structured output、prompt registry、提示词评估和反模式。
 4. Context Engineering：短期记忆、长期记忆、RAG context packing、工具结果注入、历史摘要、token budget 和上下文污染治理。
 5. AI Agent 驾驭工程：AI 编码助手协作、任务拆分、验证门禁、状态写回、复用来源说明和多窗口交接。
-6. RAG：切块、索引、混合检索、RRF、rerank、引用、幻觉控制、评估。
+6. RAG：切块、索引、全文检索、metadata filter、rerank、引用、幻觉控制、评估。
 7. Agent：ReAct、工作流 Agent、工具权限、Memory、多步骤任务、多智能体协作。
 8. MCP：tools/resources、权限边界、stdio/HTTP、Codex 接入。
 9. 架构选型：LangChain、LangGraph、LlamaIndex、Dify、Haystack、FastAPI AI 服务分层。
@@ -74,7 +74,7 @@ cards/
 daily/
   ai-application-architecture/
   llm-api-structured-output-streaming/
-  rag-evaluation-hybrid-retrieval-rerank/
+  rag-evaluation-fts-retrieval-rerank/
   agent-tool-calling-workflow-memory/
   mcp-server-resources-tools/
 ```
@@ -101,19 +101,19 @@ D:\Develop\Knowledge\AI-KB
 下面这些能力已有代码、测试或真实命令验证：
 
 1. Markdown 是主知识资产。
-2. manifest、SQLite/FTS、vector 索引可从 Markdown 重建。
-3. 检索链路包含本地同义词 query expansion、SQLite/FTS、SQLite CJK 兜底、DashScope dense vector 或 `local-token-v1` 兜底、metadata filter、RRF 融合和轻量 rerank。
+2. manifest、SQLite/FTS 索引可从 Markdown 重建。
+3. 检索链路包含本地同义词 query expansion、SQLite/FTS、SQLite CJK 兜底、metadata filter、候选池过量召回和轻量 rerank。
 4. metadata filter 已在候选截断前执行。
 5. MCP tools/resources 可用，`kb://manifest` 中的 `kb://card/...` URI 可读。
 6. CLI `daily build --config` 已进入统一 collectors pipeline。
 7. `configs/default.yaml` 支持 `collectors.collection_topics`，默认按 AI 应用开发多主题轮转采集。
 8. 日报和 `sources-YYYY-MM-DD.json` 可生成。
 9. sources JSON 包含 `popularity_score`、`popularity_signals`、`final_score` 和 `failed_sources`。
-10. 邮件摘要 CLI 支持 dry-run，SMTP 密码只从环境变量读取。
-11. `scripts/daily-maintenance.ps1` 默认读取 `collection_topics`，逐主题执行采集和候选卡片沉淀，随后生成单封 `AI 应用开发` 总览邮件，再统一重建索引、新鲜度审计、评估并写入 ops run record。
+10. 邮件摘要 CLI 保留为可选手动工具，默认每日维护闭环不发送邮件。
+11. `scripts/daily-maintenance.ps1` 默认读取 `collection_topics`，逐主题执行采集和候选卡片沉淀，随后生成 `AI 应用开发` 总览归档，再统一重建索引、新鲜度审计、评估并写入 ops run record。
 12. 候选卡片升级需要显式确认。
 13. 评估集覆盖 Top-K、MRR、来源完整、敏感泄露、过期知识和答案点覆盖。
-14. DashScope embedding 默认使用 `text-embedding-v4`，Key 只从 `DASHSCOPE_API_KEY` 环境变量读取。
+14. 当前检索验收路径不依赖 embedding 服务；默认每日维护闭环不调用模型。
 15. `ops freshness-audit` 已把高变化知识过期、supersession、contradiction 和 refresh candidates 纳入机器门禁，并接入 `ops health`。
 
 ## 4. 真实运行闭环部件
@@ -121,7 +121,7 @@ D:\Develop\Knowledge\AI-KB
 这些部件已经纳入工具仓，验收时按真实命令运行，不只看文档文本：
 
 1. `scripts/daily-maintenance.ps1`
-   - 串联采集、邮件摘要、索引重建、卡片校验、新鲜度审计、评估、安全扫描和 ops run record。
+   - 串联采集、候选卡片归档、索引重建、卡片校验、新鲜度审计、评估、安全扫描和 ops run record。
    - 脚本必须能被 Windows 计划任务直接调用。
 
 2. 热度排序标准
@@ -132,12 +132,10 @@ D:\Develop\Knowledge\AI-KB
    - arXiv 看发布时间、标题相关性、主题匹配。
    - 低热度资料降权，不直接删除。
 
-3. 邮件摘要
-   - 每日采集完成后发到用户邮箱。
-   - 邮件必须直接用 Qwen / DashScope Chat 生成中文技术摘要，再突出技术点、创新点、可借鉴实现、风险点和已自动沉淀的候选卡片。
-   - 多主题维护时只发一封 `AI 应用开发` 总览邮件，不按主题拆成多封邮件。
-   - 邮箱密码只从环境变量读取，不进入仓库。
-   - dry-run 默认只生成预览，不要求真实 SMTP 密码。
+3. 自动归档
+   - 每日采集完成后不发送邮件，直接生成主题日报、`sources-YYYY-MM-DD.json`、候选卡片和 `AI 应用开发` 总览归档。
+   - 邮件摘要 CLI 保留为可选手动工具，不进入默认计划任务和每日维护脚本。
+   - 自动维护脚本不读取 SMTP 密码或模型摘要 API Key。
 
 4. 运行日志和失败记录
    - 每天维护结果写入 `D:\Develop\Knowledge\AI-KB\ops\runs\<date>.json`。
@@ -180,7 +178,7 @@ failed_sources
 
 ```yaml
 collectors:
-  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,coding agent knowledge feedback loop,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  collection_topics: ai application architecture,prompt engineering,context engineering,ai agent steering engineering,coding agent knowledge feedback loop,llm api structured output streaming,rag evaluation fts retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
 ```
 
 `scripts/daily-maintenance.ps1` 不传 `-Topic` 时按这批主题运行；临时只跑一个主题时再显式传 `-Topic "agent rag"`。脚本会为每个主题生成独立日报和候选卡片，但邮件阶段会合并为 `daily/ai-app-development/sources-<date>.json`，只发送一封总览邮件。
@@ -213,7 +211,18 @@ arXiv:
   published_at, title relevance, abstract relevance
 ```
 
-低热度资料不直接丢弃，因为冷门资料可能是官方更新、bug fix 或小而关键的实现。做法是降权展示，并在邮件里标记为“低热度但可关注”。
+默认 `configs/default.yaml` 会把 `enabled_sources: official` 展开为一组经过验证的小型官方 RSS/Atom 源：
+
+```text
+https://www.langchain.com/blog/rss.xml
+https://huggingface.co/blog/feed.xml
+https://github.blog/changelog/feed/
+https://developers.googleblog.com/feeds/posts/default
+```
+
+这组源覆盖 Agent/LangGraph、模型与推理生态、GitHub Copilot/开发工作流、Google AI 开发者平台。OpenAI、Anthropic、MCP 和 Vercel 暂不放入默认 RSS，因为当前没有验证到稳定可由采集器直接解析的 RSS/Atom 地址；后续只在真实 URL 可读、可解析、适合每日低频采集后加入。
+
+低热度资料不直接丢弃，因为冷门资料可能是官方更新、bug fix 或小而关键的实现。做法是降权展示，并在日报与 sources JSON 中保留来源。旧高热度资料必须按发布时间衰减降权；同一 topic 之前日报已经出现过的 URL 必须写入 `seen_in_recent_daily` 并降低排序分，避免日报长期被少量旧文章占据。
 
 ### 5.3 日报
 
@@ -234,60 +243,15 @@ D:\Develop\Knowledge\AI-KB\daily\<topic>\sources-<YYYY-MM-DD>.json
 4. 单来源失败记录。
 5. 明确声明日报只是候选素材。
 
-### 5.4 邮件摘要
+### 5.4 可选邮件摘要
 
-邮件摘要是成熟运行形态的核心，因为用户不应该每天打开目录翻 JSON。
+默认每日维护闭环不发送邮件，也不读取 SMTP 密码或模型摘要 API Key。邮件摘要 CLI 只作为手动调试工具保留，用于用户明确需要时生成 dry-run 预览或真实发送。
 
-邮件标题：
-
-```text
-[AI-KB] <topic> 技术日报 2026-04-30
-```
-
-多主题每日维护使用：
-
-```text
-[AI-KB] AI 应用开发 技术日报 2026-04-30
-```
-
-邮件正文标准结构：
-
-```text
-1. 今日结论
-   今天最值得看的 3-5 条资料，以及为什么值得看。
-
-2. 技术点
-   新出现或值得复习的工程技术点。
-
-3. 创新点
-   和普通实现不同的设计、架构或产品思路。
-
-4. 可借鉴实现
-   可以迁移到本地项目的代码结构、接口设计、评估方法或运维方法。
-
-5. 风险和不成熟点
-   过期风险、缺少官方依据、只适合参考的候选资料。
-
-6. 已自动沉淀为候选知识卡片
-   给出已写入的候选卡片路径、来源和状态。
-
-7. 失败来源
-   哪些采集源失败，失败是否影响今天结果。
-```
-
-邮件发送必须满足：
-
-1. SMTP 密码只从环境变量读取。
-2. 支持 dry-run，只生成邮件预览不发送。
-3. 发送失败必须记录，但不能破坏已经生成的日报和 sources JSON。
-4. 邮件内容必须带来源 URL，不能只给模型总结。
-5. 多主题维护只能发一封总览邮件，避免邮件过载。
-
-建议配置形态：
+默认配置形态：
 
 ```yaml
 notifications:
-  email_enabled: true
+  email_enabled: false
   smtp_host: "smtp.qq.com"
   smtp_port: 587
   smtp_username: "1814518742@qq.com"
@@ -295,15 +259,17 @@ notifications:
   email_from: "1814518742@qq.com"
   email_to: "1814518742@qq.com"
   use_tls: true
-  dry_run: false
-  summarizer_enabled: true
-  summarizer_provider: "dashscope_chat"
+  dry_run: true
+  summarizer_enabled: false
+  summarizer_provider: "xiaomi_mimo_chat"
   summarizer_timeout_seconds: 180
   summarizer_top_k: 5
-  summarizer_model: "qwen-turbo"
-  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  summarizer_api_key_env: "DASHSCOPE_API_KEY"
+  summarizer_model: "mimo-v2.5-pro"
+  summarizer_api_base: "https://token-plan-cn.xiaomimimo.com/v1"
+  summarizer_api_key_env: "MIMO_API_KEY"
 ```
+
+手动启用真实邮件时，SMTP 密码仍只能从环境变量读取，不进入仓库、日志或运行记录。
 
 ### 5.5 候选卡片升级
 
@@ -336,23 +302,10 @@ status: approved
 知识卡片或日报生成后重建派生索引：
 
 ```powershell
-$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
-
 & $py -m ai_local_knowledge_base.cli index rebuild --config configs/default.yaml
 ```
 
-DashScope 不可用时不能让整套系统停摆。规则是：
-
-```text
-有 DASHSCOPE_API_KEY:
-  使用 DashScope text-embedding-v4 生成 dense vector。
-
-没有 DASHSCOPE_API_KEY 或调用失败:
-  退回 local-token-v1。
-
-检索时 dense vector 查询失败:
-  保留 SQLite/FTS 结果，只是不带 vector 通道。
-```
+当前索引重建只输出 manifest 和 SQLite/FTS；历史 vector 文件不参与检索和健康门禁。
 
 ### 5.7 评估和安全扫描
 
@@ -393,7 +346,6 @@ control_char finding_count = 0
 Set-Location "D:\Develop\Projects\ai-local-knowledge-base"
 $env:PYTHONPATH="src"
 $env:AI_KB_ROOT="D:\Develop\Knowledge\AI-KB"
-$env:DASHSCOPE_API_KEY="<填你的千问 API Key>"
 $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 & $py -m ai_local_knowledge_base.mcp_server.server
 ```
@@ -409,8 +361,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
       "cwd": "D:\\Develop\\Projects\\ai-local-knowledge-base",
       "env": {
         "PYTHONPATH": "src",
-        "AI_KB_ROOT": "D:\\Develop\\Knowledge\\AI-KB",
-        "DASHSCOPE_API_KEY": "<填你的千问 API Key>"
+        "AI_KB_ROOT": "D:\\Develop\\Knowledge\\AI-KB"
       }
     }
   }
@@ -424,7 +375,7 @@ $py = "C:\Users\26877\.cache\codex-runtimes\codex-primary-runtime\dependencies\p
 Codex 或指挥官遇到以下任务时必须先查本地知识库：
 
 1. 新增复杂功能、架构设计、重构。
-2. 使用 MCP、RAG、Agent、LangChain、LangGraph、OpenAI API、向量库等高变化技术。
+2. 使用 MCP、RAG、Agent、LangChain、LangGraph、OpenAI API 等高变化技术。
 3. 用户要求参考历史实现、官方文档、开源方案或避免重复造轮子。
 4. 需要解释为什么采用某个工程方案。
 
@@ -435,6 +386,7 @@ Codex 或指挥官遇到以下任务时必须先查本地知识库：
   --knowledge-root "D:\Develop\Knowledge\AI-KB" `
   --query "<当前任务关键词>" `
   --top-k 5 `
+  --context-k 20 `
   --min-confidence medium
 ```
 
@@ -460,13 +412,13 @@ scripts/start-mcp.ps1
   手动启动 MCP Server。
 
 scripts/rebuild-index.ps1
-  重建 manifest、SQLite/FTS、vector 派生索引。
+  重建 manifest、SQLite/FTS 派生索引。
 
 scripts/daily-maintenance.ps1
   每日维护主入口，给 Windows 计划任务调用。
 
 scripts/send-daily-email.ps1
-  单独调试邮件发送，支持 dry-run。
+  可选手动调试邮件发送，支持 dry-run；默认每日维护不调用。
 ```
 
 脚本只负责串联 CLI，不重新实现业务逻辑。所有业务逻辑必须在 Python 模块和 CLI 里。
@@ -477,13 +429,12 @@ scripts/send-daily-email.ps1
 1. 按 collection_topics 循环 daily build。
 2. 每个主题执行 promote daily-to-cards --confirmed。
 3. 汇总所有主题 sources JSON，写入 `daily/ai-app-development/sources-<date>.json`。
-4. 发送一封 `AI 应用开发` daily email summary。
-5. 全部主题结束后统一 index rebuild。
-6. cards validate。
-7. ops freshness-audit。
-8. eval run --top-k 5。
-9. scan_control_chars。
-10. write ops run record，并记录 topics、topic_runs 和 freshness_audit。
+4. 全部主题结束后统一 index rebuild。
+5. cards validate。
+6. ops freshness-audit。
+7. eval run --top-k 5。
+8. scan_control_chars。
+9. write ops run record，并记录 topics、topic_runs 和 freshness_audit。
 ```
 
 ## 8.1 额外治理问题
@@ -496,7 +447,7 @@ scripts/send-daily-email.ps1
 4. 中文检索桥接：中文问题要通过 query expansion 映射到英文工程术语，例如“流式输出 -> SSE / streaming response”，“可观测性 -> tracing / observability”。
 5. 高变化 API：Qwen、OpenAI、LangChain、LangGraph、MCP 等资料必须带 freshness；超过 current 时限、`stale + approved`、`stale + high confidence`、已被替代但仍 approved、已被冲突证据推翻但仍 high confidence，都会进入机器门禁，编码前仍要二次确认官方最新文档。
 6. 评估覆盖：评估集不能只测 RAG/Agent，要覆盖模型接入、SSE、结构化输出、部署、成本、安全、前端体验。
-7. 邮件过载：多主题后邮件必须合并成一封总览摘要，不能每个主题发一封，也不能把所有来源原样堆给用户。
+7. 归档过载：多主题后必须写入一个 `AI 应用开发` 总览归档，不能只散落在各 topic 目录里。
 
 ## 9. Windows 计划任务
 
@@ -509,7 +460,7 @@ schtasks /Create `
   /TN "AI-KB-Daily-Maintenance" `
   /SC DAILY `
   /ST 10:00 `
-  /TR "pwsh -ExecutionPolicy Bypass -File D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1"
+  /TR "`"C:\Users\26877\AppData\Local\Microsoft\WindowsApps\pwsh.exe`" -ExecutionPolicy Bypass -File `"D:\Develop\Projects\ai-local-knowledge-base\scripts\daily-maintenance.ps1`""
 ```
 
 手动触发：
@@ -538,7 +489,7 @@ schtasks /Delete /TN "AI-KB-Daily-Maintenance" /F
 
 ```text
 P0:
-  敏感信息泄露、路径逃逸、写入工具绕过确认。
+  敏感信息泄露、路径逃逸、写入工具绕过确认、控制字符扫描命中。
   处理：立即停止维护任务，修复后重新验收。
 
 P1:
@@ -546,8 +497,8 @@ P1:
   处理：阻断封版。
 
 P2:
-  单来源采集失败、邮件发送失败、某个 RSS 源不可用。
-  处理：记录失败，不阻断日报和索引，但需要在邮件或运行记录里展示。
+  单来源采集失败、某个 RSS 源不可用。
+  处理：记录失败，不阻断日报和索引，但需要在日报、sources JSON 或运行记录里展示。
 
 P3:
   低价值来源较多、摘要质量一般、标签不够细。
@@ -591,7 +542,7 @@ tests OK
 ```text
 relative_path: cards/agent-rag/candidate-langgenius-dify.md
 source_url: https://github.com/langgenius/dify
-matched_by: hybrid_rerank
+matched_by: sqlite_fts 或 sqlite_scan
 retrieval_channels 包含 sqlite_fts
 index_status: fresh
 ```
@@ -615,7 +566,6 @@ search_kb_tool 支持 metadata filter。
 ```text
 daily report 已生成。
 sources JSON 已生成。
-邮件 dry-run 或真实发送成功。
 failed_sources 已记录。
 index rebuild 成功。
 cards validate invalid_count=0。

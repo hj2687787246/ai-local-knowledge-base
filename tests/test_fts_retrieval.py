@@ -1,9 +1,8 @@
-"""当前文件作用：验证最终形态的混合检索、metadata filter 和来源审计字段。"""
+"""当前文件作用：验证 FTS 主检索、metadata filter 和来源审计字段。"""
 
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,11 +12,9 @@ from ai_local_knowledge_base.retrieval.search import SearchFilters, search_kb
 from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
 from ai_local_knowledge_base.storage.sqlite_index import SqliteSearchResult
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
-from ai_local_knowledge_base.storage.vector_index import VectorSearchResult
-from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 
 
-class HybridRetrievalTests(unittest.TestCase):
+class FtsRetrievalTests(unittest.TestCase):
     def test_search_kb_expands_chinese_knowledge_base_query_to_rag_terms(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
@@ -75,26 +72,26 @@ class HybridRetrievalTests(unittest.TestCase):
             self.assertTrue(results)
             self.assertEqual(results[0].relative_path, "cards/agent/chinese-agent.md")
 
-    def test_search_kb_combines_sqlite_vector_and_rerank(self) -> None:
+    def test_search_kb_uses_sqlite_fts_metadata_and_rerank(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
             (root / "cards" / "rag").mkdir(parents=True)
-            (root / "cards" / "rag" / "hybrid.md").write_text(
+            (root / "cards" / "rag" / "fts.md").write_text(
                 "\n".join(
                     [
                         "---",
                         "schema_version: ai-local-kb-card-v1",
-                        "title: Hybrid Retrieval",
+                        "title: FTS Retrieval",
                         "status: approved",
                         "tags: [rag, mcp]",
                         "source_type: official",
-                        "source_url: https://example.com/hybrid",
+                        "source_url: https://example.com/fts",
                         "updated_at: 2026-04-30",
                         "confidence: high",
                         "freshness: current",
                         "---",
-                        "# Hybrid Retrieval",
-                        "BM25, vector retrieval, metadata filter, and rerank build a stable MCP knowledge search chain.",
+                        "# FTS Retrieval",
+                        "BM25, metadata filter, and rerank build a stable MCP knowledge search chain.",
                     ]
                 ),
                 encoding="utf-8",
@@ -104,25 +101,22 @@ class HybridRetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
-            rebuild_vector_index(root, root / "index" / "vector" / "vectors.json", embedding_model="local-token-v1")
 
-            results = search_kb(root, "BM25 vector rerank MCP", top_k=3)
+            results = search_kb(root, "BM25 metadata rerank MCP", top_k=3)
 
-            self.assertEqual(results[0].relative_path, "cards/rag/hybrid.md")
-            self.assertIn("sqlite_fts", results[0].retrieval_channels)
-            self.assertIn("vector", results[0].retrieval_channels)
-            self.assertEqual(results[0].matched_by, "hybrid_rerank")
+            self.assertEqual(results[0].relative_path, "cards/rag/fts.md")
+            self.assertEqual(results[0].retrieval_channels, ("sqlite_fts",))
+            self.assertEqual(results[0].matched_by, "sqlite_fts")
             self.assertEqual(results[0].index_status, "fresh")
             self.assertEqual(results[0].source_type, "official")
             self.assertEqual(results[0].status, "approved")
             self.assertEqual(results[0].freshness, "current")
             self.assertGreater(results[0].rerank_score, results[0].score)
 
-    def test_search_kb_uses_rrf_to_favor_multi_channel_matches(self) -> None:
+    def test_search_kb_ignores_legacy_vector_index_when_sqlite_is_fresh(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
             (root / "cards").mkdir(parents=True)
@@ -167,13 +161,10 @@ class HybridRetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
-            vector_path = root / "index" / "vector" / "vectors.json"
-            vector_path.parent.mkdir(parents=True)
-            vector_path.write_text("{}", encoding="utf-8")
+            _write_legacy_vector_index(root, "cards/multi-channel.md", {"alpha": 1})
 
             def fake_sqlite_search(*args: object, **kwargs: object) -> list[SqliteSearchResult]:
                 return [
@@ -213,17 +204,13 @@ class HybridRetrievalTests(unittest.TestCase):
                     ),
                 ]
 
-            def fake_vector_search(*args: object, **kwargs: object) -> list[VectorSearchResult]:
-                return [VectorSearchResult(relative_path="cards/multi-channel.md", title="Multi Channel", score=0.01)]
-
             with patch("ai_local_knowledge_base.storage.sqlite_index.search_sqlite_index", fake_sqlite_search):
-                with patch("ai_local_knowledge_base.storage.vector_index.search_vector_index", fake_vector_search):
-                    results = search_kb(root, "alpha", top_k=2)
+                results = search_kb(root, "alpha", top_k=2)
 
-            self.assertEqual(results[0].relative_path, "cards/multi-channel.md")
-            self.assertEqual(results[0].matched_by, "hybrid_rerank")
-            self.assertIn("sqlite_fts", results[0].retrieval_channels)
-            self.assertIn("vector", results[0].retrieval_channels)
+            self.assertEqual(results[0].relative_path, "cards/lexical-only.md")
+            self.assertEqual(results[0].matched_by, "sqlite_fts")
+            self.assertEqual(results[0].retrieval_channels, ("sqlite_fts",))
+            self.assertEqual(results[1].retrieval_channels, ("sqlite_fts",))
 
     def test_search_kb_favors_daily_report_for_daily_query(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -248,7 +235,7 @@ class HybridRetrievalTests(unittest.TestCase):
             root = Path(temp_dir) / "AI-KB"
             (root / "daily" / "agent-rag").mkdir(parents=True)
             (root / "daily" / "agent-tool-calling-workflow-memory").mkdir(parents=True)
-            (root / "daily" / "rag-evaluation-hybrid-retrieval-rerank").mkdir(parents=True)
+            (root / "daily" / "rag-evaluation-fts-retrieval-rerank").mkdir(parents=True)
             (root / "daily" / "agent-rag" / "2026-04-30.md").write_text(
                 "# agent rag 技术日报\n\nGitHub HN arxiv 来源失败时单源失败不阻断。\n",
                 encoding="utf-8",
@@ -257,7 +244,7 @@ class HybridRetrievalTests(unittest.TestCase):
                 "# agent workflow 技术日报\n\nagent GitHub HN arxiv 来源失败 日报 " * 4,
                 encoding="utf-8",
             )
-            (root / "daily" / "rag-evaluation-hybrid-retrieval-rerank" / "2026-04-30.md").write_text(
+            (root / "daily" / "rag-evaluation-fts-retrieval-rerank" / "2026-04-30.md").write_text(
                 "# rag evaluation 技术日报\n\nrag GitHub HN arxiv 来源失败 日报 " * 4,
                 encoding="utf-8",
             )
@@ -283,6 +270,70 @@ class HybridRetrievalTests(unittest.TestCase):
             results = search_kb(root, "候选知识卡片 status candidate 编码前应该怎么使用", top_k=2)
 
             self.assertEqual(results[0].relative_path, "templates/knowledge-card-template.md")
+
+    def test_search_kb_favors_exact_entity_candidate_over_governance_noise(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            root.mkdir()
+            (root / "cards" / "agent-rag").mkdir(parents=True)
+            (root / "cards" / "ai-agent-steering-engineering").mkdir(parents=True)
+            (root / "ai-local-knowledge-base-final-plan.md").write_text(
+                "# Final Plan\n\nagent rag 候选卡片 来源 评估 规则 复用 最终形态 " * 6,
+                encoding="utf-8",
+            )
+            (root / "cards" / "agent-rag" / "candidate-langgenius-dify.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: langgenius/dify",
+                        "tags: [agent, rag, dify]",
+                        "source_type: github",
+                        "source_url: https://github.com/langgenius/dify",
+                        "updated_at: 2026-04-30",
+                        "confidence: medium",
+                        "freshness: check-before-implementation",
+                        "status: candidate",
+                        "---",
+                        "# langgenius/dify",
+                        "Production-ready platform for agentic workflow development.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            for index in range(16):
+                (root / "cards" / "ai-agent-steering-engineering" / f"governance-{index:02d}.md").write_text(
+                    "\n".join(
+                        [
+                            "---",
+                            f"title: Agent RAG Governance {index:02d}",
+                            "tags: [agent, rag, governance]",
+                            "source_type: project",
+                            "updated_at: 2026-04-30",
+                            "confidence: high",
+                            "freshness: stable",
+                            "status: approved",
+                            "---",
+                            f"# Agent RAG Governance {index:02d}",
+                            "agent rag 候选卡片 来源 规则 复用 评估 编码前 知识库 " * 5,
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+            files = scan_markdown_files(root)
+            records = build_manifest_records(
+                files,
+                root,
+                chunker_version="markdown-aware-v1",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+
+            results = search_kb(root, "langgenius dify agent rag 候选卡片来源是什么？", top_k=5)
+
+            self.assertIn(
+                "cards/agent-rag/candidate-langgenius-dify.md",
+                [result.relative_path for result in results],
+            )
 
     def test_search_kb_applies_metadata_filters_before_rerank(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -383,7 +434,6 @@ class HybridRetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
@@ -397,67 +447,34 @@ class HybridRetrievalTests(unittest.TestCase):
 
             self.assertEqual([result.relative_path for result in results], ["cards/zz-official.md"])
 
-    def test_search_kb_keeps_sqlite_results_when_dense_vector_query_key_is_missing(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir) / "AI-KB"
-            (root / "cards").mkdir(parents=True)
-            (root / "cards" / "hybrid.md").write_text(
-                "\n".join(
-                    [
-                        "---",
-                        "title: Hybrid Retrieval",
-                        "source_type: official",
-                        "source_url: https://example.com/hybrid",
-                        "updated_at: 2026-04-30",
-                        "confidence: high",
-                        "freshness: current",
-                        "---",
-                        "# Hybrid Retrieval",
-                        "BM25 and metadata filters keep retrieval available when vector backend is offline.",
-                    ]
-                ),
-                encoding="utf-8",
-            )
-            records = build_manifest_records(
-                scan_markdown_files(root),
-                root,
-                chunker_version="markdown-aware-v1",
-                embedding_model="text-embedding-v4",
-            )
-            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
-            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
-            vector_path = root / "index" / "vector" / "vectors.json"
-            vector_path.parent.mkdir(parents=True)
-            vector_path.write_text(
-                json.dumps(
+
+def _write_legacy_vector_index(root: Path, relative_path: str, vector: dict[str, int]) -> None:
+    index_path = root / "index" / "vector" / "vectors.json"
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "ai-local-kb-vector-v1",
+                "embedding_provider": "local-token-v1",
+                "requested_embedding_provider": "local-token-v1",
+                "embedding_model": "local-token-v1",
+                "embedding_dimension": 0,
+                "embedding_api_base": "",
+                "embedding_api_key_env": "",
+                "vector_type": "term-frequency",
+                "document_count": 1,
+                "documents": [
                     {
-                        "schema_version": "ai-local-kb-vector-v1",
-                        "embedding_provider": "dashscope",
-                        "requested_embedding_provider": "dashscope",
-                        "embedding_model": "text-embedding-v4",
-                        "embedding_dimension": 3,
-                        "embedding_api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-                        "embedding_api_key_env": "DASHSCOPE_API_KEY",
-                        "vector_type": "dense",
-                        "document_count": 1,
-                        "documents": [
-                            {
-                                "relative_path": "cards/hybrid.md",
-                                "title": "Hybrid Retrieval",
-                                "vector": [1.0, 0.0, 0.0],
-                            }
-                        ],
+                        "relative_path": relative_path,
+                        "title": Path(relative_path).stem,
+                        "vector": vector,
                     }
-                ),
-                encoding="utf-8",
-            )
-
-            with patch.dict(os.environ, {}, clear=True):
-                results = search_kb(root, "BM25 metadata retrieval", top_k=3)
-
-            self.assertEqual(results[0].relative_path, "cards/hybrid.md")
-            self.assertIn("sqlite_fts", results[0].retrieval_channels)
-            self.assertNotIn("vector", results[0].retrieval_channels)
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

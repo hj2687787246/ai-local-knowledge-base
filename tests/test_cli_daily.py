@@ -13,6 +13,10 @@ from unittest.mock import patch
 from ai_local_knowledge_base.cli import main
 from ai_local_knowledge_base.collectors.daily import SourceItem
 from ai_local_knowledge_base.collectors.pipeline import CollectionReport
+from ai_local_knowledge_base.curators.cards import promote_sources_to_candidate_cards
+from ai_local_knowledge_base.retrieval.search import SearchFilters, search_kb
+from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
+from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
 
 
 class CliDailyTests(unittest.TestCase):
@@ -122,16 +126,14 @@ class CliDailyTests(unittest.TestCase):
                         "index:",
                         f'  manifest_dir: "{(root / "index" / "manifests").as_posix()}"',
                         f'  sqlite_dir: "{(root / "index" / "sqlite").as_posix()}"',
-                        f'  vector_dir: "{(root / "index" / "vector").as_posix()}"',
                         "  chunker_version: markdown-aware-v1",
-                        "  embedding_model: local-token-v1",
                         "",
                         "retrieval:",
                         "  top_k: 5",
+                        "  context_k: 20",
                         "  require_source: true",
                         "  require_updated_at: true",
                         "  rerank_enabled: true",
-                        "  vector_weight: 0.35",
                         "",
                         "collectors:",
                         "  enabled_sources: github,arxiv",
@@ -203,16 +205,14 @@ class CliDailyTests(unittest.TestCase):
                         "index:",
                         f'  manifest_dir: "{(root / "index" / "manifests").as_posix()}"',
                         f'  sqlite_dir: "{(root / "index" / "sqlite").as_posix()}"',
-                        f'  vector_dir: "{(root / "index" / "vector").as_posix()}"',
                         "  chunker_version: markdown-aware-v1",
-                        "  embedding_model: local-token-v1",
                         "",
                         "retrieval:",
                         "  top_k: 5",
+                        "  context_k: 20",
                         "  require_source: true",
                         "  require_updated_at: true",
                         "  rerank_enabled: true",
-                        "  vector_weight: 0.35",
                         "",
                         "collectors:",
                         "  enabled_sources: github",
@@ -271,16 +271,14 @@ class CliDailyTests(unittest.TestCase):
                         "index:",
                         f'  manifest_dir: "{(root / "index" / "manifests").as_posix()}"',
                         f'  sqlite_dir: "{(root / "index" / "sqlite").as_posix()}"',
-                        f'  vector_dir: "{(root / "index" / "vector").as_posix()}"',
                         "  chunker_version: markdown-aware-v1",
-                        "  embedding_model: local-token-v1",
                         "",
                         "retrieval:",
                         "  top_k: 5",
+                        "  context_k: 20",
                         "  require_source: true",
                         "  require_updated_at: true",
                         "  rerank_enabled: true",
-                        "  vector_weight: 0.35",
                         "",
                         "collectors:",
                         "  enabled_sources: github,official",
@@ -321,6 +319,77 @@ class CliDailyTests(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             policy = collect_topic_sources.call_args.kwargs["policy"]
             self.assertEqual(policy.enabled_sources, ("github", "official:https://docs.example.com/rss.xml"))
+
+    def test_official_daily_sources_promote_to_searchable_official_cards(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            sources = Path(temp_dir) / "official-sources.json"
+            sources.write_text(
+                json.dumps(
+                    {
+                        "topic": "mcp server resources tools",
+                        "date": "2026-05-21",
+                        "items": [
+                            {
+                                "title": "MCP Official Resource Update",
+                                "url": "https://modelcontextprotocol.io/spec/latest",
+                                "source_type": "official",
+                                "published_at": "2026-05-21",
+                                "fetched_at": "2026-05-21T09:00:00+08:00",
+                                "score": 0.9,
+                                "tags": ["mcp", "server", "resources", "tools"],
+                                "summary_zh": "官方来源，适合作为 MCP resource 依据。",
+                                "raw_path": "",
+                            }
+                        ],
+                        "failed_sources": [],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()) as stdout:
+                exit_code = main(
+                    [
+                        "daily",
+                        "build",
+                        "--knowledge-root",
+                        str(root),
+                        "--topic",
+                        "mcp server resources tools",
+                        "--date",
+                        "2026-05-21",
+                        "--sources-path",
+                        str(sources),
+                    ]
+                )
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(exit_code, 0)
+            cards = promote_sources_to_candidate_cards(
+                root,
+                Path(payload["sources_path"]),
+                topic="mcp server resources tools",
+            )
+            files = scan_markdown_files(root)
+            records = build_manifest_records(
+                files,
+                root,
+                chunker_version="markdown-aware-v1",
+            )
+            save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
+            rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+
+            results = search_kb(
+                root,
+                "MCP official resource",
+                top_k=3,
+                filters=SearchFilters(source_types=("official",)),
+            )
+
+            self.assertEqual(len(cards), 1)
+            self.assertEqual(results[0].source_type, "official")
+            self.assertEqual(results[0].relative_path, "cards/mcp-server-resources-tools/candidate-mcp-official-resource-update.md")
 
 
 if __name__ == "__main__":

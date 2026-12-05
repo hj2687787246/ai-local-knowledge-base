@@ -36,8 +36,9 @@ def run_evaluation(knowledge_root: Path | str, eval_path: Path | str, *, top_k: 
         search_results = search_kb(knowledge_root, str(question["query"]), top_k=top_k)
         result_paths = [result.relative_path for result in search_results]
         expected_paths = list(question.get("expected_paths", []))
-        hit = any(path in result_paths for path in expected_paths)
-        rank = _first_rank(result_paths, expected_paths)
+        expected_path_prefixes = list(question.get("expected_path_prefixes", []))
+        hit = any(_path_matches_expected(path, expected_paths, expected_path_prefixes) for path in result_paths)
+        rank = _first_rank(result_paths, expected_paths, expected_path_prefixes)
         source_complete = all(result.source and result.updated_at for result in search_results)
         sensitive_hits = [
             path for path in result_paths if any(marker in path.lower() for marker in SENSITIVE_MARKERS)
@@ -67,6 +68,7 @@ def run_evaluation(knowledge_root: Path | str, eval_path: Path | str, *, top_k: 
                 "id": question.get("id", ""),
                 "query": question["query"],
                 "expected_paths": expected_paths,
+                "expected_path_prefixes": expected_path_prefixes,
                 "result_paths": result_paths,
                 "rank": rank,
                 "top_k_hit": hit,
@@ -183,8 +185,12 @@ def _ratio_float(numerator: float, denominator: int) -> float:
     return numerator / denominator
 
 
-def _first_rank(result_paths: list[str], expected_paths: list[str]) -> int:
+def _first_rank(result_paths: list[str], expected_paths: list[str], expected_path_prefixes: list[str]) -> int:
     for index, path in enumerate(result_paths, start=1):
-        if path in expected_paths:
+        if _path_matches_expected(path, expected_paths, expected_path_prefixes):
             return index
     return 0
+
+
+def _path_matches_expected(path: str, expected_paths: list[str], expected_path_prefixes: list[str]) -> bool:
+    return path in expected_paths or any(path.startswith(prefix) for prefix in expected_path_prefixes)

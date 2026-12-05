@@ -1,4 +1,4 @@
-"""当前文件作用：验证 SQLite 全文索引和轻量向量派生索引可从 Markdown 重建。"""
+"""当前文件作用：验证 SQLite/FTS 派生索引可从 Markdown 重建。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from ai_local_knowledge_base.storage.sqlite_index import (
     search_sqlite_index,
     sqlite_index_schema_status,
 )
-from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index, search_vector_index
 
 
 class IndexTests(unittest.TestCase):
@@ -23,24 +22,24 @@ class IndexTests(unittest.TestCase):
             root = Path(temp_dir) / "AI-KB"
             db_path = Path(temp_dir) / "index" / "kb.sqlite3"
             (root / "cards").mkdir(parents=True)
-            (root / "cards" / "hybrid-search.md").write_text(
+            (root / "cards" / "fts-search.md").write_text(
                 "\n".join(
                     [
                         "---",
-                        "title: Hybrid Search",
-                        "source: https://example.com/hybrid",
+                        "title: FTS Search",
+                        "source: https://example.com/fts",
                         "updated_at: 2026-04-30",
                         "confidence: high",
                         "---",
-                        "# Hybrid Search",
-                        "BM25 and vector search improve local knowledge retrieval.",
+                        "# FTS Search",
+                        "BM25 and metadata rerank improve local knowledge retrieval.",
                     ]
                 ),
                 encoding="utf-8",
             )
 
             stats = rebuild_sqlite_index(root, db_path)
-            results = search_sqlite_index(db_path, "BM25 vector", top_k=3)
+            results = search_sqlite_index(db_path, "BM25 metadata", top_k=3)
 
             self.assertEqual(stats["document_count"], 1)
             self.assertEqual(sqlite_index_schema_status(db_path), "current")
@@ -49,8 +48,8 @@ class IndexTests(unittest.TestCase):
                     "SELECT value FROM index_metadata WHERE key = 'schema_version'"
                 ).fetchone()
             self.assertEqual(row[0], SQLITE_INDEX_SCHEMA_VERSION)
-            self.assertEqual(results[0].relative_path, "cards/hybrid-search.md")
-            self.assertEqual(results[0].source, "https://example.com/hybrid")
+            self.assertEqual(results[0].relative_path, "cards/fts-search.md")
+            self.assertEqual(results[0].source, "https://example.com/fts")
 
     def test_sqlite_search_falls_back_to_index_scan_when_fts_has_no_cjk_hit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -166,28 +165,6 @@ class IndexTests(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 search_sqlite_index(db_path, "existing sqlite", top_k=3)
-
-    def test_rebuild_vector_index_and_search(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir) / "AI-KB"
-            index_path = Path(temp_dir) / "index" / "vectors.json"
-            (root / "cards").mkdir(parents=True)
-            (root / "cards" / "agent-rag.md").write_text(
-                "# Agent RAG\nAgentic retrieval combines planning and grounded knowledge.\n",
-                encoding="utf-8",
-            )
-            (root / "cards" / "docker.md").write_text(
-                "# Docker\nContainer runtime notes.\n",
-                encoding="utf-8",
-            )
-
-            stats = rebuild_vector_index(root, index_path, embedding_model="local-token-v1")
-            results = search_vector_index(index_path, "agent retrieval", top_k=2)
-
-            self.assertEqual(stats["document_count"], 2)
-            self.assertEqual(results[0].relative_path, "cards/agent-rag.md")
-            self.assertGreater(results[0].score, 0)
-
 
 if __name__ == "__main__":
     unittest.main()

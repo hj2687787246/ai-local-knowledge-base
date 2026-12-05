@@ -14,7 +14,7 @@
 
 ```text
 Markdown 主知识资产
-  + SQLite / 全文索引 / 向量索引 / manifest 派生层
+  + SQLite / 全文索引 / manifest 派生层
   + 只读优先的 MCP 检索接口
   + 主题采集和来源归档
   + 日报到知识卡片升级流程
@@ -91,12 +91,12 @@ Markdown 主知识资产
 
 ## 6. 工程原则
 
-- Markdown 是主知识资产，SQLite、全文索引、向量索引和 manifest 都是可重建的派生层。
-- 检索必须是混合检索路线：精确搜索、语义检索、metadata filter、rerank 按阶段接入。
+- Markdown 是主知识资产，SQLite、全文索引和 manifest 都是可重建的派生层。
+- 当前检索主路径是 query expansion + SQLite/FTS + metadata filter + rerank；不把向量检索作为当前验收路径。
 - 默认只读工具可以自动调用；写入、删除、批量采集、批量重建索引必须用户确认。
 - 安全排除规则是核心能力，不是后续优化项。
 - 复用成熟库和官方推荐路径，不为了显得复杂而自研框架或中转层。
-- 规则、filter、metadata schema 只定义一次，避免业务层、检索层、向量库层各拼一套表达。
+- 规则、filter、metadata schema 只定义一次，避免业务层和检索层各拼一套表达。
 
 ## 7. 常用验证
 

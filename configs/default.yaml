@@ -5,34 +5,26 @@ knowledge_root: "D:/Develop/Knowledge/AI-KB"
 index:
   manifest_dir: "D:/Develop/Knowledge/AI-KB/index/manifests"
   sqlite_dir: "D:/Develop/Knowledge/AI-KB/index/sqlite"
-  vector_dir: "D:/Develop/Knowledge/AI-KB/index/vector"
   chunker_version: "markdown-aware-v1"
-  embedding_provider: "dashscope"
-  embedding_model: "text-embedding-v4"
-  embedding_dimension: 1024
-  embedding_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  embedding_api_key_env: "DASHSCOPE_API_KEY"
-  embedding_batch_size: 10
-  embedding_fallback_provider: "local-token-v1"
 
 retrieval:
   top_k: 5
+  context_k: 20
   require_source: true
   require_updated_at: true
   rerank_enabled: true
-  vector_weight: 0.35
 
 collectors:
-  enabled_sources: github,arxiv,hn
-  official_rss:
-  collection_topics: ai application architecture,prompt engineering,context engineering,prompt runtime registry dynamic few-shot,structured output schema prompt governance,ai agent steering engineering,coding agent knowledge feedback loop,llm api structured output streaming,rag evaluation hybrid retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
+  enabled_sources: github,arxiv,hn,official
+  official_rss: https://www.langchain.com/blog/rss.xml,https://huggingface.co/blog/feed.xml,https://github.blog/changelog/feed/,https://developers.googleblog.com/feeds/posts/default
+  collection_topics: ai application architecture,prompt engineering,context engineering,prompt runtime registry dynamic few-shot,structured output schema prompt governance,ai agent steering engineering,coding agent knowledge feedback loop,llm api structured output streaming,rag evaluation fts retrieval rerank,agent tool calling workflow memory,mcp server resources tools,langchain langgraph production,ai app observability evaluation langsmith,ai app deployment cost latency,prompt injection ai security,ai chat frontend sse websocket
   default_limit: 10
   timeout_seconds: 20
   rate_limit_seconds: 0
   continue_on_failure: true
 
 notifications:
-  email_enabled: true
+  email_enabled: false
   smtp_host: "smtp.qq.com"
   smtp_port: 587
   smtp_username: "1814518742@qq.com"
@@ -40,14 +32,14 @@ notifications:
   email_from: "1814518742@qq.com"
   email_to: "1814518742@qq.com"
   use_tls: true
-  dry_run: false
-  summarizer_enabled: true
-  summarizer_provider: "dashscope_chat"
+  dry_run: true
+  summarizer_enabled: false
+  summarizer_provider: "xiaomi_mimo_chat"
   summarizer_timeout_seconds: 180
   summarizer_top_k: 5
-  summarizer_model: "qwen-turbo"
-  summarizer_api_base: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  summarizer_api_key_env: "DASHSCOPE_API_KEY"
+  summarizer_model: "mimo-v2.5-pro"
+  summarizer_api_base: "https://token-plan-cn.xiaomimimo.com/v1"
+  summarizer_api_key_env: "MIMO_API_KEY"
 
 exclude_patterns:
   - ".git/**"

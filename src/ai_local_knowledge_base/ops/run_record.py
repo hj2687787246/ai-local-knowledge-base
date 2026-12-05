@@ -37,7 +37,6 @@ def write_run_record(knowledge_root: Path | str, *, date: str, payload: dict[str
         "steps": payload.get("steps", []),
         "paths": payload.get("paths", {}),
         "failed_sources": payload.get("failed_sources", []),
-        "email": payload.get("email", {}),
         "index": payload.get("index", {}),
         "cards": payload.get("cards", {}),
         "freshness_audit": payload.get("freshness_audit", {}),
@@ -46,6 +45,8 @@ def write_run_record(knowledge_root: Path | str, *, date: str, payload: dict[str
         "started_at": payload.get("started_at", ""),
         "finished_at": payload.get("finished_at", ""),
     }
+    if "email" in payload:
+        record["email"] = payload.get("email", {})
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return record_path
 

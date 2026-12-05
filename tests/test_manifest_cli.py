@@ -22,15 +22,14 @@ class ManifestCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
             (root / "cards").mkdir(parents=True)
-            card = root / "cards" / "hybrid-search.md"
-            card.write_text("# Hybrid Search\n", encoding="utf-8")
+            card = root / "cards" / "fts-search.md"
+            card.write_text("# FTS Search\n", encoding="utf-8")
             manifest_path = Path(temp_dir) / "manifest.json"
 
             records = build_manifest_records(
                 [card],
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-test",
                 indexed_at="2026-04-30T00:00:00+08:00",
             )
             save_manifest_records(records, manifest_path, generated_at="2026-04-30T00:00:01+08:00")
@@ -39,8 +38,9 @@ class ManifestCliTests(unittest.TestCase):
             payload = json.loads(manifest_path.read_text(encoding="utf-8"))
 
             self.assertEqual(loaded, records)
-            self.assertEqual(payload["schema_version"], "ai-local-kb-manifest-v1")
-            self.assertEqual(payload["records"][0]["relative_path"], "cards/hybrid-search.md")
+            self.assertEqual(payload["schema_version"], "ai-local-kb-manifest-v2")
+            self.assertEqual(payload["records"][0]["relative_path"], "cards/fts-search.md")
+            self.assertNotIn("embedding_model", payload["records"][0])
 
     def test_cli_manifest_build_writes_manifest_json(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -60,8 +60,6 @@ class ManifestCliTests(unittest.TestCase):
                         str(manifest_path),
                         "--chunker-version",
                         "markdown-aware-v1",
-                        "--embedding-model",
-                        "local-test",
                     ]
                 )
 
@@ -69,6 +67,7 @@ class ManifestCliTests(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             self.assertEqual(payload["record_count"], 1)
             self.assertEqual(payload["records"][0]["relative_path"], "cards/mcp-server-design.md")
+            self.assertNotIn("embedding_model", payload["records"][0])
 
 
 if __name__ == "__main__":

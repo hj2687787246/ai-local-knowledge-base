@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import json
 import tempfile
 import unittest
 from contextlib import closing
@@ -13,7 +14,6 @@ from ai_local_knowledge_base.retrieval.search import read_card, search_kb
 from ai_local_knowledge_base.storage.manifest import build_manifest_records, save_manifest_records, scan_markdown_files
 from ai_local_knowledge_base.storage.sqlite_index import SqliteSearchResult
 from ai_local_knowledge_base.storage.sqlite_index import rebuild_sqlite_index
-from ai_local_knowledge_base.storage.vector_index import rebuild_vector_index
 
 
 class RetrievalTests(unittest.TestCase):
@@ -21,30 +21,30 @@ class RetrievalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
             (root / "cards" / "rag").mkdir(parents=True)
-            (root / "cards" / "rag" / "hybrid-search.md").write_text(
+            (root / "cards" / "rag" / "fts-search.md").write_text(
                 "\n".join(
                     [
                         "---",
-                        "title: Hybrid Search",
+                        "title: FTS Search",
                         "tags: [rag, mcp]",
-                        "source: https://example.com/hybrid-search",
+                        "source: https://example.com/fts-search",
                         "updated_at: 2026-04-30",
                         "confidence: high",
                         "---",
-                        "# Hybrid Search",
-                        "BM25, vector search, and rerank work together for MCP local RAG.",
+                        "# FTS Search",
+                        "BM25, metadata filter, and rerank work together for MCP local RAG.",
                     ]
                 ),
                 encoding="utf-8",
             )
 
-            results = search_kb(root, "BM25 vector MCP", top_k=3)
+            results = search_kb(root, "BM25 metadata MCP", top_k=3)
 
             self.assertEqual(len(results), 1)
-            self.assertEqual(results[0].relative_path, "cards/rag/hybrid-search.md")
-            self.assertEqual(results[0].title, "Hybrid Search")
-            self.assertEqual(results[0].source, "https://example.com/hybrid-search")
-            self.assertEqual(results[0].source_url, "https://example.com/hybrid-search")
+            self.assertEqual(results[0].relative_path, "cards/rag/fts-search.md")
+            self.assertEqual(results[0].title, "FTS Search")
+            self.assertEqual(results[0].source, "https://example.com/fts-search")
+            self.assertEqual(results[0].source_url, "https://example.com/fts-search")
             self.assertEqual(results[0].updated_at, "2026-04-30")
             self.assertEqual(results[0].confidence, "high")
             self.assertIn("BM25", results[0].excerpt)
@@ -76,15 +76,16 @@ class RetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
+            _write_legacy_vector_index(root, "cards/indexed.md", {"sqlitefts": 1})
 
             results = search_kb(root, "sqlitefts", top_k=3)
 
             self.assertEqual(results[0].relative_path, "cards/indexed.md")
             self.assertEqual(results[0].matched_by, "sqlite_fts")
+            self.assertEqual(results[0].retrieval_channels, ("sqlite_fts",))
             self.assertEqual(results[0].index_status, "fresh")
             self.assertEqual(results[0].source_url, "https://example.com/indexed")
 
@@ -99,7 +100,6 @@ class RetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
@@ -122,7 +122,6 @@ class RetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             db_path = root / "index" / "sqlite" / "kb.sqlite3"
@@ -180,6 +179,80 @@ class RetrievalTests(unittest.TestCase):
                 "cards/evaluation-observability/tracing.md",
             )
 
+    def test_search_kb_prefers_newer_knowledge_when_relevance_is_close(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            (root / "cards" / "a-old-context.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Context Pack",
+                        "updated_at: 2026-05-01",
+                        "status: candidate",
+                        "---",
+                        "# Context Pack",
+                        "Codex candidate context retrieval MCP resource evidence.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (root / "cards" / "z-new-context.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Context Pack",
+                        "updated_at: 2026-05-20",
+                        "status: candidate",
+                        "---",
+                        "# Context Pack",
+                        "Codex candidate context retrieval MCP resource evidence.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "Codex candidate context retrieval", top_k=2)
+
+            self.assertEqual(results[0].relative_path, "cards/z-new-context.md")
+
+    def test_search_kb_recency_accepts_windows_style_updated_at(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            (root / "cards" / "a-old-context.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Context Pack",
+                        "updated_at: 2026/5/1 10:00:13",
+                        "status: candidate",
+                        "---",
+                        "# Context Pack",
+                        "Codex candidate context retrieval MCP resource evidence.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (root / "cards" / "z-new-context.md").write_text(
+                "\n".join(
+                    [
+                        "---",
+                        "title: Context Pack",
+                        "updated_at: 2026/5/20 10:02:49",
+                        "status: candidate",
+                        "---",
+                        "# Context Pack",
+                        "Codex candidate context retrieval MCP resource evidence.",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            results = search_kb(root, "Codex candidate context retrieval", top_k=2)
+
+            self.assertEqual(results[0].relative_path, "cards/z-new-context.md")
+
     def test_search_kb_keeps_governance_docs_above_candidate_noise(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"
@@ -212,11 +285,9 @@ class RetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
-            rebuild_vector_index(root, root / "index" / "vector" / "vectors.json", embedding_model="local-token-v1")
 
             results = search_kb(root, "检索质量评估应该覆盖哪些指标？", top_k=5)
 
@@ -283,7 +354,6 @@ class RetrievalTests(unittest.TestCase):
                 files,
                 root,
                 chunker_version="markdown-aware-v1",
-                embedding_model="local-token-v1",
             )
             save_manifest_records(records, root / "index" / "manifests" / "manifest.json")
             rebuild_sqlite_index(root, root / "index" / "sqlite" / "kb.sqlite3")
@@ -358,6 +428,35 @@ class RetrievalTests(unittest.TestCase):
                 read_card(root, ".env")
             with self.assertRaises(ValueError):
                 read_card(root, "notes.txt")
+
+
+def _write_legacy_vector_index(root: Path, relative_path: str, vector: dict[str, int]) -> None:
+    index_path = root / "index" / "vector" / "vectors.json"
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "ai-local-kb-vector-v1",
+                "embedding_provider": "local-token-v1",
+                "requested_embedding_provider": "local-token-v1",
+                "embedding_model": "local-token-v1",
+                "embedding_dimension": 0,
+                "embedding_api_base": "",
+                "embedding_api_key_env": "",
+                "vector_type": "term-frequency",
+                "document_count": 1,
+                "documents": [
+                    {
+                        "relative_path": relative_path,
+                        "title": Path(relative_path).stem,
+                        "vector": vector,
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

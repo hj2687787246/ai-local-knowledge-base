@@ -46,6 +46,34 @@ class McpServerPayloadTests(unittest.TestCase):
             self.assertIn("matched_by", payload["results"][0])
             self.assertIn("index_status", payload["results"][0])
 
+    def test_search_kb_payload_returns_supporting_context_beyond_top_results(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "AI-KB"
+            (root / "cards").mkdir(parents=True)
+            for index in range(5):
+                (root / "cards" / f"mcp-context-{index}.md").write_text(
+                    "\n".join(
+                        [
+                            "---",
+                            f"title: MCP Context {index}",
+                            "source_type: github",
+                            "status: candidate",
+                            "---",
+                            f"# MCP Context {index}",
+                            "MCP resource context pack evidence for Codex.",
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+
+            payload = search_kb_payload(root, "MCP resource context", top_k=2, context_k=5)
+
+            self.assertEqual(payload["count"], 2)
+            self.assertEqual(payload["context_count"], 5)
+            self.assertEqual(len(payload["results"]), 2)
+            self.assertEqual(len(payload["supporting_results"]), 3)
+            self.assertNotIn(payload["results"][0], payload["supporting_results"])
+
     def test_read_card_payload_returns_content_and_path(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "AI-KB"

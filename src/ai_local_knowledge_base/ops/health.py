@@ -14,7 +14,6 @@ from ai_local_knowledge_base.storage.card_schema import validate_card_file
 from ai_local_knowledge_base.storage.freshness_audit import build_freshness_audit
 from ai_local_knowledge_base.storage.manifest import detect_stale_records, load_manifest_records, scan_markdown_files
 from ai_local_knowledge_base.storage.sqlite_index import sqlite_index_schema_status
-from ai_local_knowledge_base.storage.vector_index import VECTOR_SCHEMA_VERSION
 from ai_local_knowledge_base.storage.wiki_schema import is_wiki_page, lint_wiki_file, validate_wiki_file
 
 
@@ -52,23 +51,24 @@ def build_health_report(
         "scheduled_task": _check_scheduled_task(scheduled_task_name, skip=skip_scheduled_task),
         "latest_run": _check_latest_run(config.knowledge_root, current_time=current_time, max_age_hours=max_run_age_hours),
         "collection_output": _check_collection_output(config.knowledge_root),
-        "email_delivery": _check_email_delivery(
-            config.knowledge_root,
-            email_enabled=config.notifications.email_enabled,
-            allow_dry_run=allow_email_dry_run,
-        ),
-        "model_summary": _check_model_summary(
-            config.knowledge_root,
-            summarizer_enabled=config.notifications.summarizer_enabled,
-        ),
         "eval_quality": _check_eval_quality(config.knowledge_root, thresholds=thresholds),
         "freshness_audit": _check_freshness_audit(config.knowledge_root, now=now),
         "sqlite_schema": _check_sqlite_schema(config.index.sqlite_dir / "kb.sqlite3"),
         "manifest": _check_manifest(config.knowledge_root, config.index.manifest_dir / "manifest.json"),
-        "vector_index": _check_vector_index(config.index.vector_dir / "vectors.json"),
         "cards": _check_cards(config.knowledge_root),
         "wiki": _check_wiki(config.knowledge_root),
     }
+    if config.notifications.email_enabled:
+        checks["email_delivery"] = _check_email_delivery(
+            config.knowledge_root,
+            email_enabled=True,
+            allow_dry_run=allow_email_dry_run,
+        )
+        if config.notifications.summarizer_enabled:
+            checks["model_summary"] = _check_model_summary(
+                config.knowledge_root,
+                summarizer_enabled=True,
+            )
     return {
         "status": "healthy" if _all_required_checks_ok(checks) else "unhealthy",
         "generated_at": current_time.isoformat(timespec="seconds"),
@@ -307,11 +307,11 @@ def _check_model_summary(knowledge_root: Path, *, summarizer_enabled: bool) -> d
         return {"status": "fail", "summary": "latest run has no email result", "date": latest.get("date", "")}
 
     status = str(email.get("summarizer_status", ""))
-    if status == "dashscope_chat":
-        return {"status": "ok", "summary": "Qwen summary generated", "date": latest.get("date", "")}
+    if status in {"dashscope_chat", "xiaomi_mimo_chat"}:
+        return {"status": "ok", "summary": "model summary generated", "date": latest.get("date", ""), "summarizer_status": status}
     return {
         "status": "fail",
-        "summary": "Qwen summary did not complete",
+        "summary": "model summary did not complete",
         "date": latest.get("date", ""),
         "summarizer_status": status or "missing",
     }
@@ -408,27 +408,6 @@ def _check_manifest(knowledge_root: Path, manifest_path: Path) -> dict[str, Any]
     return {"status": "ok", "summary": "manifest is fresh", "record_count": len(checked)}
 
 
-def _check_vector_index(vector_path: Path) -> dict[str, Any]:
-    if not vector_path.is_file():
-        return {"status": "fail", "summary": "vector index missing", "path": str(vector_path)}
-    try:
-        payload = json.loads(vector_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return {"status": "fail", "summary": "vector index unreadable", "error": str(exc)}
-    if payload.get("schema_version") != VECTOR_SCHEMA_VERSION:
-        return {
-            "status": "fail",
-            "summary": "vector schema is not current",
-            "schema_version": payload.get("schema_version", ""),
-        }
-    return {
-        "status": "ok",
-        "summary": "vector index is readable",
-        "schema_version": payload.get("schema_version", ""),
-        "document_count": payload.get("document_count", 0),
-    }
-
-
 def _check_cards(knowledge_root: Path) -> dict[str, Any]:
     invalid: list[dict[str, Any]] = []
     card_count = 0
@@ -484,14 +463,16 @@ def _latest_run_record(knowledge_root: Path) -> dict[str, Any] | None:
 def _latest_run_summary(record: dict[str, Any] | None) -> dict[str, Any]:
     if record is None:
         return {"status": "missing"}
-    return {
+    summary = {
         "date": record.get("date", ""),
         "status": record.get("status", "unknown"),
         "recorded_at": record.get("recorded_at", ""),
         "finished_at": record.get("finished_at", ""),
-        "email": record.get("email", {}),
         "eval": record.get("eval", {}),
     }
+    if "email" in record:
+        summary["email"] = record.get("email", {})
+    return summary
 
 
 def _run_record_time(record: dict[str, Any]) -> datetime:

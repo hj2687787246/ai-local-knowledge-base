@@ -27,7 +27,7 @@ DEFAULT_EXCLUDE_PATTERNS: tuple[str, ...] = (
     "**/__pycache__/**",
 )
 
-MANIFEST_SCHEMA_VERSION = "ai-local-kb-manifest-v1"
+MANIFEST_SCHEMA_VERSION = "ai-local-kb-manifest-v2"
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,6 @@ class ManifestRecord:
     :param sha256: 当前文件内容哈希。
     :param indexed_at: 生成记录的 ISO 时间。
     :param chunker_version: 切块策略版本。
-    :param embedding_model: 生成向量索引时使用的模型标识。
     :param index_status: fresh、stale 或 failed。
     """
 
@@ -46,7 +45,6 @@ class ManifestRecord:
     sha256: str
     indexed_at: str
     chunker_version: str
-    embedding_model: str
     index_status: str
 
 
@@ -82,7 +80,6 @@ def build_manifest_records(
     knowledge_root: Path | str,
     *,
     chunker_version: str,
-    embedding_model: str,
     indexed_at: str | None = None,
 ) -> list[ManifestRecord]:
     """根据 Markdown 文件生成 fresh manifest 记录。
@@ -90,7 +87,6 @@ def build_manifest_records(
     :param markdown_files: 已通过安全排除规则筛选的 Markdown 文件。
     :param knowledge_root: 知识库根目录，用于计算相对路径。
     :param chunker_version: 当前切块策略版本。
-    :param embedding_model: 当前 embedding 模型标识。
     :param indexed_at: 可选固定索引时间，便于测试复现。
     :return: manifest 记录列表。
     """
@@ -107,7 +103,6 @@ def build_manifest_records(
                 sha256=sha256_file(path),
                 indexed_at=timestamp,
                 chunker_version=chunker_version,
-                embedding_model=embedding_model,
                 index_status="fresh",
             )
         )

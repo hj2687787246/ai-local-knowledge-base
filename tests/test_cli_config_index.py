@@ -1,4 +1,4 @@
-"""当前文件作用：验证 CLI 能从配置重建 manifest、SQLite 和向量索引。"""
+"""当前文件作用：验证 CLI 能从配置重建 manifest 和 SQLite/FTS 索引。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class CliConfigIndexTests(unittest.TestCase):
             workspace = Path(temp_dir)
             root = workspace / "AI-KB"
             (root / "cards").mkdir(parents=True)
-            (root / "cards" / "hybrid.md").write_text("# Hybrid\nBM25 vector rerank\n", encoding="utf-8")
+            (root / "cards" / "fts.md").write_text("# FTS\nBM25 metadata rerank\n", encoding="utf-8")
             config = workspace / "config.yaml"
             config.write_text(
                 "\n".join(
@@ -28,11 +28,10 @@ class CliConfigIndexTests(unittest.TestCase):
                         "index:",
                         f'  manifest_dir: "{(workspace / "index" / "manifests").as_posix()}"',
                         f'  sqlite_dir: "{(workspace / "index" / "sqlite").as_posix()}"',
-                        f'  vector_dir: "{(workspace / "index" / "vector").as_posix()}"',
                         '  chunker_version: "markdown-aware-v1"',
-                        '  embedding_model: "local-token-v1"',
                         "retrieval:",
                         "  top_k: 5",
+                        "  context_k: 20",
                         "  require_source: true",
                         "  require_updated_at: true",
                         "exclude_patterns:",
@@ -54,9 +53,10 @@ class CliConfigIndexTests(unittest.TestCase):
 
             self.assertEqual(exit_code, 0)
             self.assertEqual(payload["document_count"], 1)
+            self.assertNotIn("vector", payload)
             self.assertTrue(manifest_path.is_file())
             self.assertEqual(count, 1)
-            self.assertTrue(vector_path.is_file())
+            self.assertFalse(vector_path.exists())
 
 
 if __name__ == "__main__":
